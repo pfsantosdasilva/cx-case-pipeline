@@ -56,12 +56,13 @@ func TestEnqueuePollClassifyAgainstComposeStack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Status == cases.StatusClassified {
+		if got.Status == cases.StatusAutoReplied {
 			if got.Category != "billing" {
 				t.Fatalf("category = %q", got.Category)
 			}
 			hist, err := repo.ListHistory(ctx, c.ID)
-			if err != nil || len(hist) != 1 || hist[0].Kind != cases.KindClassified || hist[0].Data["account_id"] != "ACC-42" {
+			if err != nil || len(hist) != 2 || hist[0].Kind != cases.KindClassified || hist[0].Data["account_id"] != "ACC-42" ||
+				hist[1].Kind != cases.KindRuleApplied || hist[1].Data["rule"] != "known_billing" {
 				t.Fatalf("history = %+v, err = %v", hist, err)
 			}
 			return
@@ -70,5 +71,5 @@ func TestEnqueuePollClassifyAgainstComposeStack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Fatal("case was not classified")
+	t.Fatal("case was not auto-replied")
 }
