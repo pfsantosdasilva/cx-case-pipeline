@@ -69,6 +69,7 @@ func run(logger *slog.Logger) error {
 			Limiter: dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.FormRateLimit, cfg.FormRateWindow),
 			Logger:  logger,
 		},
+		Cases:   repo,
 		Version: version.Version,
 		Checkers: []httpapi.Checker{
 			awsx.DynamoDBChecker{Client: clients.DynamoDB, TableName: cfg.CasesTable},

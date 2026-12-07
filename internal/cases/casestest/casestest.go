@@ -217,6 +217,12 @@ func RunRepositoryTests(t *testing.T, newRepo func(t *testing.T) cases.Repositor
 		if err := r.AppendHistory(ctx, want[0]); !errors.Is(err, cases.ErrAlreadyExists) {
 			t.Fatalf("duplicate err = %v", err)
 		}
+		// same ID with different content must not overwrite the first entry
+		changed := want[0]
+		changed.Kind, changed.Actor, changed.Data = cases.KindResolved, cases.ActorAI, map[string]string{"k": "other"}
+		if err := r.AppendHistory(ctx, changed); !errors.Is(err, cases.ErrAlreadyExists) {
+			t.Fatalf("overwrite err = %v", err)
+		}
 		got, err := r.ListHistory(ctx, c.ID)
 		if err != nil {
 			t.Fatal(err)

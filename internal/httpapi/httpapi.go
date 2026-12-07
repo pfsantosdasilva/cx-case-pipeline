@@ -26,6 +26,10 @@ type Options struct {
 	Webhook http.Handler
 	// Form, when set, serves POST /v1/cases.
 	Form http.Handler
+	// Cases, when set, serves GET /v1/agent/cases/{id}.
+	Cases CaseReader
+	// CaseTimeout bounds each case lookup, default 3s.
+	CaseTimeout time.Duration
 }
 
 type api struct {
@@ -36,6 +40,9 @@ type api struct {
 func New(opts Options) http.Handler {
 	if opts.CheckTimeout <= 0 {
 		opts.CheckTimeout = 2 * time.Second
+	}
+	if opts.CaseTimeout <= 0 {
+		opts.CaseTimeout = 3 * time.Second
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -49,6 +56,10 @@ func New(opts Options) http.Handler {
 	}
 	if opts.Form != nil {
 		mux.Handle("POST /v1/cases", opts.Form)
+	}
+	if opts.Cases != nil {
+		// Behind Cloudflare Access only; in-app agent auth comes in a later PR.
+		mux.HandleFunc("GET /v1/agent/cases/{id}", a.agentCase)
 	}
 	return mux
 }
