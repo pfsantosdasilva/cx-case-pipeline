@@ -13,7 +13,7 @@ query() { # optional extra args (filter)
     --query 'ResultsByTime[].Total.UnblendedCost.Amount' --output text "$@"
 }
 
-sum() { awk '{s=0; for (i=1;i<=NF;i++) if ($i!="None") s+=$i; printf "%.2f", s}'; }
+sum() { awk '{s=0; for (i=1;i<=NF;i++) if ($i!="None") s+=$i; if (s > -0.005 && s < 0.005) s = 0; printf "%.2f", s}'; }
 
 tagged="$(query --filter "{\"Tags\":{\"Key\":\"project\",\"Values\":[\"$project\"]}}" | sum)"
 total="$(query | sum)"
