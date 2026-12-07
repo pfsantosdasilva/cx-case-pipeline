@@ -14,6 +14,7 @@ import (
 
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/rules"
 )
 
 // DefaultClassifyTimeout bounds one classifier call.
@@ -82,6 +83,10 @@ func (h *Handler) processMessage(ctx context.Context, logger *slog.Logger, m eve
 	case err != nil:
 		return fmt.Errorf("load case: %w", err)
 	}
+	if c.Status == cases.StatusClassified {
+		// A previous delivery classified the case but crashed before the rules ran.
+		return h.resume(ctx, logger, c)
+	}
 	if c.Status != cases.StatusReceived {
 		logger.InfoContext(ctx, "case already processed, skipping", "status", string(c.Status))
 		return nil
@@ -115,7 +120,7 @@ func (h *Handler) processMessage(ctx context.Context, logger *slog.Logger, m eve
 	data := map[string]string{
 		"category":   string(res.Category),
 		"urgency":    string(res.Urgency),
-		"confidence": strconv.FormatFloat(res.Confidence, 'f', 2, 64),
+		"confidence": strconv.FormatFloat(res.Confidence, 'f', -1, 64),
 	}
 	if res.AccountID != "" {
 		data["account_id"] = res.AccountID
@@ -123,10 +128,74 @@ func (h *Handler) processMessage(ctx context.Context, logger *slog.Logger, m eve
 	if res.OrderID != "" {
 		data["order_id"] = res.OrderID
 	}
-	return h.finish(ctx, logger, c, cases.KindClassified, cases.ActorAI, data,
+	classified, done, err := h.finish(ctx, logger, c, cases.StatusReceived, cases.KindClassified, cases.ActorAI, data,
 		func(version int) (cases.Case, error) {
 			return h.Repo.Classify(ctx, c.ID, version, string(res.Category), h.now())
 		})
+	if err != nil || !done {
+		return err
+	}
+	return h.applyRules(ctx, logger, classified, res)
+}
+
+// resume applies the rules to a case that is already classified, rebuilding
+// the classification from its history entry.
+func (h *Handler) resume(ctx context.Context, logger *slog.Logger, c cases.Case) error {
+	hist, err := h.Repo.ListHistory(ctx, c.ID)
+	if err != nil {
+		return fmt.Errorf("list history: %w", err)
+	}
+	for _, e := range hist {
+		if e.Kind != cases.KindClassified {
+			continue
+		}
+		res, err := resultFromEntry(e)
+		if err != nil {
+			logger.ErrorContext(ctx, "stored classification unusable, moving case to human queue", "error", err.Error())
+			break
+		}
+		return h.applyRules(ctx, logger, c, res)
+	}
+	return h.toHumanQueue(ctx, logger, c, "classification_missing")
+}
+
+func resultFromEntry(e cases.HistoryEntry) (classify.Result, error) {
+	conf, err := strconv.ParseFloat(e.Data["confidence"], 64)
+	if err != nil {
+		return classify.Result{}, fmt.Errorf("confidence: %w", err)
+	}
+	res := classify.Result{
+		Category:   classify.Category(e.Data["category"]),
+		Urgency:    classify.Urgency(e.Data["urgency"]),
+		Confidence: conf,
+		AccountID:  e.Data["account_id"],
+		OrderID:    e.Data["order_id"],
+	}
+	return res, res.Validate()
+}
+
+// applyRules decides the action for a classified case, records it and moves
+// the case to the matching status.
+func (h *Handler) applyRules(ctx context.Context, logger *slog.Logger, c cases.Case, res classify.Result) error {
+	d := rules.Decide(res)
+	data := map[string]string{
+		"rule":          d.Rule,
+		"action":        string(d.Action),
+		"rules_version": rules.Version,
+		"reason":        d.Reason,
+		"to":            string(d.Status()),
+	}
+	if d.Team != "" {
+		data["team"] = d.Team
+	}
+	if d.Template != "" {
+		data["template"] = d.Template
+	}
+	_, _, err := h.finish(ctx, logger, c, cases.StatusClassified, cases.KindRuleApplied, cases.ActorRules, data,
+		func(version int) (cases.Case, error) {
+			return h.Repo.UpdateStatus(ctx, c.ID, version, d.Status(), h.now())
+		})
+	return err
 }
 
 func (h *Handler) lastAttempt(m events.SQSMessage) bool {
@@ -139,43 +208,45 @@ func (h *Handler) lastAttempt(m events.SQSMessage) bool {
 }
 
 func (h *Handler) toHumanQueue(ctx context.Context, logger *slog.Logger, c cases.Case, reason string) error {
-	return h.finish(ctx, logger, c, cases.KindStatusChanged, cases.ActorSystem,
+	_, _, err := h.finish(ctx, logger, c, c.Status, cases.KindStatusChanged, cases.ActorSystem,
 		map[string]string{"reason": reason, "to": string(cases.StatusHumanQueue)},
 		func(version int) (cases.Case, error) {
 			return h.Repo.UpdateStatus(ctx, c.ID, version, cases.StatusHumanQueue, h.now())
 		})
+	return err
 }
 
 // finish appends the history entry (its ID is derived from the case, so a
 // retry finds it already there) and then applies the state change. A version
-// conflict or invalid transition means another delivery got there first.
-func (h *Handler) finish(ctx context.Context, logger *slog.Logger, c cases.Case, kind, actor string,
-	data map[string]string, update func(version int) (cases.Case, error)) error {
+// conflict or invalid transition means another delivery got there first: the
+// call is then a no-op (done is false) unless the case is still in status from.
+func (h *Handler) finish(ctx context.Context, logger *slog.Logger, c cases.Case, from cases.Status, kind, actor string,
+	data map[string]string, update func(version int) (cases.Case, error)) (updated cases.Case, done bool, err error) {
 	now := h.now()
-	err := h.Repo.AppendHistory(ctx, cases.HistoryEntry{
+	err = h.Repo.AppendHistory(ctx, cases.HistoryEntry{
 		CaseID: c.ID,
 		ID:     cases.DeterministicEntryID(c.UpdatedAt, c.ID, kind),
 		At:     now, Kind: kind, Actor: actor, Data: data,
 	})
 	if err != nil && !errors.Is(err, cases.ErrAlreadyExists) {
-		return fmt.Errorf("append history: %w", err)
+		return cases.Case{}, false, fmt.Errorf("append history: %w", err)
 	}
-	updated, err := update(c.Version)
+	updated, err = update(c.Version)
 	switch {
 	case err == nil:
-		logger.InfoContext(ctx, "case processed", "status", string(updated.Status), "category", updated.Category)
-		return nil
+		logger.InfoContext(ctx, "case processed", "status", string(updated.Status), "category", updated.Category, "kind", kind)
+		return updated, true, nil
 	case errors.Is(err, cases.ErrConflict), errors.Is(err, cases.ErrInvalidTransition):
 		cur, gerr := h.Repo.Get(ctx, c.ID)
 		if gerr != nil {
-			return fmt.Errorf("reload case after %w: %w", err, gerr)
+			return cases.Case{}, false, fmt.Errorf("reload case after %w: %w", err, gerr)
 		}
-		if cur.Status != cases.StatusReceived {
+		if cur.Status != from {
 			logger.InfoContext(ctx, "case moved concurrently, skipping", "status", string(cur.Status))
-			return nil
+			return cases.Case{}, false, nil
 		}
-		return fmt.Errorf("update case: %w", err)
+		return cases.Case{}, false, fmt.Errorf("update case: %w", err)
 	default:
-		return fmt.Errorf("update case: %w", err)
+		return cases.Case{}, false, fmt.Errorf("update case: %w", err)
 	}
 }

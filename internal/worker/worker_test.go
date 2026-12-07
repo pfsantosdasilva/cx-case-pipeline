@@ -14,6 +14,7 @@ import (
 
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/rules"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
 )
 
@@ -120,16 +121,26 @@ func TestHandle(t *testing.T) {
 	}{
 		{
 			name: "success", classifier: &stubClassifier{res: okResult()},
-			wantStatus: cases.StatusClassified, wantCat: "billing", wantHist: []string{cases.KindClassified}, wantCalls: 1,
+			wantStatus: cases.StatusAutoReplied, wantCat: "billing", wantHist: []string{cases.KindClassified, cases.KindRuleApplied}, wantCalls: 1,
 		},
 		{
-			name: "already classified is skipped", classifier: &stubClassifier{res: okResult()},
+			name: "classified without stored classification goes to human queue", classifier: &stubClassifier{res: okResult()},
 			preset: func(t *testing.T, r *memory.Repo, c cases.Case) {
 				if _, err := r.Classify(t.Context(), c.ID, 1, "order", t0); err != nil {
 					t.Fatal(err)
 				}
 			},
-			wantStatus: cases.StatusClassified, wantCat: "order", wantCalls: 0,
+			wantStatus: cases.StatusHumanQueue, wantCat: "order", wantHist: []string{cases.KindStatusChanged}, wantCalls: 0,
+			wantReason: "classification_missing",
+		},
+		{
+			name: "later status is skipped", classifier: &stubClassifier{res: okResult()},
+			preset: func(t *testing.T, r *memory.Repo, c cases.Case) {
+				if _, err := r.UpdateStatus(t.Context(), c.ID, 1, cases.StatusHumanQueue, t0); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStatus: cases.StatusHumanQueue, wantCalls: 0,
 		},
 		{
 			name: "invalid output goes to human queue", classifier: &stubClassifier{err: fmt.Errorf("%w: bad", classify.ErrInvalidOutput)},
@@ -266,10 +277,13 @@ func TestHandleClassifiedEntryData(t *testing.T) {
 		t.Fatal(err)
 	}
 	hist, _ := mem.ListHistory(t.Context(), c.ID)
-	if len(hist) != 1 {
+	if len(hist) != 2 {
 		t.Fatalf("history = %+v", hist)
 	}
 	e := hist[0]
+	if e.Kind != cases.KindClassified {
+		e = hist[1] // fixed clock: both entries share a timestamp
+	}
 	if e.Kind != cases.KindClassified || e.Actor != cases.ActorAI ||
 		e.Data["category"] != "billing" || e.Data["urgency"] != "medium" || e.Data["confidence"] != "0.85" ||
 		e.Data["order_id"] != "ORD-1" || e.Data["account_id"] != "" {
@@ -294,8 +308,8 @@ func TestHandleDuplicateDeliveryAndMixedBatch(t *testing.T) {
 		t.Fatalf("classifier calls = %d, want 2 (duplicate skipped)", cl.calls)
 	}
 	hist, _ := mem.ListHistory(t.Context(), a.ID)
-	if len(hist) != 1 {
-		t.Fatalf("history entries = %d, want 1", len(hist))
+	if len(hist) != 2 {
+		t.Fatalf("history entries = %d, want 2 (classified + rule_applied)", len(hist))
 	}
 }
 
@@ -305,4 +319,133 @@ func TestHandleEmptyBatch(t *testing.T) {
 	if err != nil || resp.BatchItemFailures == nil || len(resp.BatchItemFailures) != 0 {
 		t.Fatalf("resp = %#v, err = %v", resp, err)
 	}
+}
+
+// ruleRepo fails UpdateStatus once, optionally after a concurrent writer moved the case.
+type ruleRepo struct {
+	cases.Repository
+	beforeUpdate func()
+	updateErr    error
+}
+
+func (f *ruleRepo) UpdateStatus(ctx context.Context, id string, v int, to cases.Status, at time.Time) (cases.Case, error) {
+	if f.beforeUpdate != nil {
+		f.beforeUpdate()
+		f.beforeUpdate = nil
+	}
+	if f.updateErr != nil {
+		return cases.Case{}, f.updateErr
+	}
+	return f.Repository.UpdateStatus(ctx, id, v, to, at)
+}
+
+func newHandler(repo cases.Repository, res classify.Result) (*Handler, *stubClassifier) {
+	cl := &stubClassifier{res: res}
+	clock := t0
+	return &Handler{Repo: repo, Classifier: cl,
+		Now:    func() time.Time { clock = clock.Add(time.Second); return clock },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, cl
+}
+
+func TestHandleAppliesRules(t *testing.T) {
+	tests := []struct {
+		name       string
+		res        classify.Result
+		wantStatus cases.Status
+		wantRule   string
+		wantAction string
+		wantKey    string // team or template key
+		wantVal    string
+	}{
+		{"low confidence", classify.Result{Category: classify.CategoryBilling, Urgency: classify.UrgencyLow, Confidence: 0.5},
+			cases.StatusHumanQueue, "low_confidence", "human", "", ""},
+		{"outage", classify.Result{Category: classify.CategoryOutage, Urgency: classify.UrgencyHigh, Confidence: 0.9},
+			cases.StatusRouted, "outage", "route", "team", "sre"},
+		{"billing", classify.Result{Category: classify.CategoryBilling, Urgency: classify.UrgencyLow, Confidence: 0.9},
+			cases.StatusAutoReplied, "known_billing", "auto_reply", "template", "billing_faq"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mem := memory.New()
+			c := newCase(t, mem)
+			h, _ := newHandler(mem, tc.res)
+			resp, err := h.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m1", c.ID)}})
+			if err != nil || len(resp.BatchItemFailures) != 0 {
+				t.Fatalf("resp = %+v, err = %v", resp, err)
+			}
+			got, _ := mem.Get(t.Context(), c.ID)
+			if got.Status != tc.wantStatus {
+				t.Fatalf("status = %s, want %s", got.Status, tc.wantStatus)
+			}
+			hist, _ := mem.ListHistory(t.Context(), c.ID)
+			if len(hist) != 2 || hist[1].Kind != cases.KindRuleApplied || hist[1].Actor != cases.ActorRules {
+				t.Fatalf("history = %+v", hist)
+			}
+			d := hist[1].Data
+			if d["rule"] != tc.wantRule || d["action"] != tc.wantAction || d["rules_version"] != rules.Version ||
+				d["reason"] == "" || d["to"] != string(tc.wantStatus) || (tc.wantKey != "" && d[tc.wantKey] != tc.wantVal) {
+				t.Fatalf("rule_applied data = %v", d)
+			}
+		})
+	}
+}
+
+func TestHandleResumesFromClassified(t *testing.T) {
+	mem := memory.New()
+	c := newCase(t, mem)
+	// First delivery crashes between the classification and the rules.
+	first, _ := newHandler(&ruleRepo{Repository: mem, updateErr: errors.New("crash")},
+		classify.Result{Category: classify.CategoryOutage, Urgency: classify.UrgencyHigh, Confidence: 0.9})
+	resp, _ := first.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m1", c.ID)}})
+	if len(resp.BatchItemFailures) != 1 {
+		t.Fatalf("first delivery should fail, got %+v", resp)
+	}
+	if got, _ := mem.Get(t.Context(), c.ID); got.Status != cases.StatusClassified {
+		t.Fatalf("status = %s, want classified", got.Status)
+	}
+	// Redelivery: the classifier must not be called again and the rules apply.
+	second, cl := newHandler(mem, classify.Result{Category: classify.CategoryOther, Urgency: classify.UrgencyLow, Confidence: 0.1})
+	resp, _ = second.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m2", c.ID)}})
+	if len(resp.BatchItemFailures) != 0 || cl.calls != 0 {
+		t.Fatalf("resp = %+v, classifier calls = %d", resp, cl.calls)
+	}
+	got, _ := mem.Get(t.Context(), c.ID)
+	hist, _ := mem.ListHistory(t.Context(), c.ID)
+	if got.Status != cases.StatusRouted || len(hist) != 2 || hist[1].Data["team"] != "sre" {
+		t.Fatalf("case = %s, history = %+v", got.Status, hist)
+	}
+	// A third delivery is a no-op.
+	resp, _ = second.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m3", c.ID)}})
+	if hist, _ = mem.ListHistory(t.Context(), c.ID); len(resp.BatchItemFailures) != 0 || len(hist) != 2 {
+		t.Fatalf("resp = %+v, history = %d", resp, len(hist))
+	}
+}
+
+func TestHandleRulesVersionConflict(t *testing.T) {
+	res := classify.Result{Category: classify.CategoryBilling, Urgency: classify.UrgencyLow, Confidence: 0.9}
+	t.Run("another delivery moved the case", func(t *testing.T) {
+		mem := memory.New()
+		c := newCase(t, mem)
+		repo := &ruleRepo{Repository: mem}
+		repo.beforeUpdate = func() {
+			cur, _ := mem.Get(context.Background(), c.ID)
+			_, _ = mem.UpdateStatus(context.Background(), c.ID, cur.Version, cases.StatusRouted, t0)
+		}
+		h, _ := newHandler(repo, res)
+		resp, _ := h.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m1", c.ID)}})
+		got, _ := mem.Get(t.Context(), c.ID)
+		if len(resp.BatchItemFailures) != 0 || got.Status != cases.StatusRouted {
+			t.Fatalf("resp = %+v, status = %s", resp, got.Status)
+		}
+	})
+	t.Run("conflict while still classified is retried", func(t *testing.T) {
+		mem := memory.New()
+		c := newCase(t, mem)
+		h, _ := newHandler(&ruleRepo{Repository: mem, updateErr: cases.ErrConflict}, res)
+		resp, _ := h.Handle(t.Context(), events.SQSEvent{Records: []events.SQSMessage{caseMsg("m1", c.ID)}})
+		got, _ := mem.Get(t.Context(), c.ID)
+		if len(resp.BatchItemFailures) != 1 || got.Status != cases.StatusClassified {
+			t.Fatalf("resp = %+v, status = %s", resp, got.Status)
+		}
+	})
 }
