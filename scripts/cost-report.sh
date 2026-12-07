@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Month-to-date cost from Cost Explorer (read-only). Laptop only.
 set -euo pipefail
+export LC_ALL=C # "0.00", not the locale's "0,00"
 
 start="$(date +%Y-%m-01)"
 end="$(date -d tomorrow +%Y-%m-%d)"
