@@ -9,11 +9,12 @@ variable "project" {
 }
 
 # The repo uses GitHub's immutable OIDC subject (owner and repo IDs), so a
-# renamed or re-created repo cannot take over these roles. Check it with:
+# renamed or re-created repo cannot take over these roles. The owner login is
+# still part of it, so renaming the GitHub account needs a bootstrap apply. Check it with:
 #   gh api repos/<owner>/<repo>/actions/oidc/customization/sub
 variable "github_sub_prefix" {
   type    = string
-  default = "repo:PaulinhoEletron@196186770/cx-case-pipeline@1479800298"
+  default = "repo:pfsantosdasilva@196186770/cx-case-pipeline@1479800298"
 }
 
 variable "create_oidc_provider" {
