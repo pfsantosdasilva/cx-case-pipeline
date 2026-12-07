@@ -18,11 +18,13 @@ TF := terraform -chdir=infra
 TFB := terraform -chdir=infra/bootstrap
 WEBHOOK_SECRET_PARAM := /cx-case-pipeline/webhook-secret
 ORIGIN_SECRET_PARAM := /cx-case-pipeline/origin-auth
+API_FN := cx-case-pipeline-api
+WORKER_FN := cx-case-pipeline-worker
 
-.PHONY: help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret outputs bootstrap-init bootstrap-plan bootstrap-apply
+.PHONY: help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
 
 fmt: ## Fail if any file is not gofmt-formatted
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not formatted:"; echo "$$out"; exit 1; fi
@@ -141,5 +143,24 @@ origin-secret: ## Create the SSM origin-auth secret if missing (value is never p
 	fi
 	@echo "Copy it from the AWS console: Systems Manager > Parameter Store > $(ORIGIN_SECRET_PARAM) > Show decrypted value"
 
+origin-secret-rotate: ## Replace the origin-auth secret with a new random value (never printed); then update Cloudflare and restart the API
+	@aws ssm put-parameter --name $(ORIGIN_SECRET_PARAM) --type SecureString \
+		--value "$$(openssl rand -hex 32)" --overwrite --query Version --output text \
+		| sed 's|^|$(ORIGIN_SECRET_PARAM) is now version |'
+	@echo "1. Cloudflare: Rules > Request Header Transform rule > X-Origin-Auth = new value (AWS console > Parameter Store > Show decrypted value)"
+	@echo "2. make kill && make revive  (forces a cold start so the API reads the new value)"
+
 outputs: ## Show the Terraform outputs (none are sensitive)
 	$(TF) output
+
+kill: ## EMERGENCY: reserved concurrency 0 on both Lambdas and disable the worker queue mapping
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh kill
+
+revive: ## Undo `make kill`: remove the concurrency cap and re-enable the queue mapping
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh revive
+
+kill-status: ## Show reserved concurrency of both Lambdas and the worker mapping state (read-only)
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh status
+
+cost-report: ## Month-to-date cost: this project (tag) and the account total (read-only)
+	scripts/cost-report.sh
