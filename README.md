@@ -35,3 +35,19 @@ docker build -t cx-case-pipeline-api .   # optional: run the API locally in a co
 The domain `cases.paulofsantos.com` lives in Cloudflare, not Route 53. After the first deploy, run `make outputs`
 and add the `acm_validation_records` CNAME in Cloudflare DNS as **DNS only** (grey cloud) so ACM can validate the
 certificate. The deploy does not wait for it.
+
+## Operations
+
+Laptop only, uses the AWS CLI with `AWS_PROFILE` (default `paulo`; run `aws login --profile paulo` first).
+
+```sh
+make kill         # emergency stop: reserved concurrency 0 on the api and worker Lambdas, worker queue mapping disabled
+make revive       # undo: remove the concurrency cap, re-enable the queue mapping
+make kill-status  # read-only: reserved concurrency of both functions and the mapping state
+make cost-report  # read-only: month-to-date cost for tag project=cx-case-pipeline and for the whole account
+```
+
+`make kill` makes the API return errors and keeps queued messages in SQS (the mapping is disabled, so they are not
+throttled toward the DLQ). A deploy (`terraform apply`) restores the Terraform settings, so do not approve deploys
+while killed. `make cost-report` needs the `project` cost-allocation tag activated once in Billing; Cost Explorer
+lags about 24 hours.
