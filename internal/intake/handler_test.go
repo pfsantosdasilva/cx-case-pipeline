@@ -97,6 +97,12 @@ func TestNewCaseAndDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	hist, err := e.repo.ListHistory(context.Background(), id)
+	if err != nil || len(hist) != 1 || hist[0].Kind != cases.KindReceived || hist[0].Actor != cases.ActorSystem ||
+		hist[0].Data["source"] != "webhook" || hist[0].Data["subject"] != "Hello" || hist[0].Data["body_preview"] != "Where is my order?" {
+		t.Fatalf("history = %+v, err %v", hist, err)
+	}
+
 	// Case moved on: the duplicate must not enqueue again.
 	if _, err := e.repo.UpdateStatus(context.Background(), id, 1, cases.StatusClassified, e.now); err != nil {
 		t.Fatal(err)
@@ -122,6 +128,10 @@ func TestDuplicateStillReceivedReenqueues(t *testing.T) {
 	m := decode(t, rec)
 	if rec.Code != http.StatusOK || m["duplicate"] != true || e.q.count() != 1 {
 		t.Fatalf("retry: %d %v enqueued %d", rec.Code, m, e.q.count())
+	}
+	id, _ := m["id"].(string)
+	if hist, err := e.repo.ListHistory(context.Background(), id); err != nil || len(hist) != 1 {
+		t.Fatalf("retry must keep exactly one received entry: %+v, %v", hist, err)
 	}
 }
 

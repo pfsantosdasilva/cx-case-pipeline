@@ -88,3 +88,6 @@ func containsByte(s string, c byte) bool {
 	}
 	return false
 }
+
+// ValidID reports whether id is a well-formed case or entry ID.
+func ValidID(id string) bool { return validID(id) }
