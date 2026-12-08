@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -197,6 +198,38 @@ func RunRepositoryTests(t *testing.T, newRepo func(t *testing.T) cases.Repositor
 		}
 		if _, err := r.UpdateStatus(ctx, c.ID, v, cases.StatusHumanQueue, base); !errors.Is(err, cases.ErrInvalidTransition) {
 			t.Fatalf("leaving resolved: err = %v", err)
+		}
+	})
+
+	run("concurrent resolve has one winner", func(t *testing.T, r cases.Repository) {
+		c := newCase(t)
+		_ = r.Create(ctx, c)
+		if _, err := r.UpdateStatus(ctx, c.ID, 1, cases.StatusHumanQueue, base); err != nil {
+			t.Fatal(err)
+		}
+		const n = 8
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = r.UpdateStatus(ctx, c.ID, 2, cases.StatusResolved, base.Add(time.Second))
+			}()
+		}
+		wg.Wait()
+		wins := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				wins++
+			case !errors.Is(err, cases.ErrConflict) && !errors.Is(err, cases.ErrInvalidTransition):
+				t.Fatalf("unexpected err = %v", err)
+			}
+		}
+		got, _ := r.Get(ctx, c.ID)
+		if wins != 1 || got.Status != cases.StatusResolved || got.Version != 3 {
+			t.Fatalf("wins = %d, case = %+v", wins, got)
 		}
 	})
 

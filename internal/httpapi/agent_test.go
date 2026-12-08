@@ -23,7 +23,12 @@ func (f failingReader) ListHistory(context.Context, string) ([]cases.HistoryEntr
 	return nil, f.err
 }
 
-func agentHandler(cr CaseReader) http.Handler {
+func (f failingReader) UpdateStatus(context.Context, string, int, cases.Status, time.Time) (cases.Case, error) {
+	return cases.Case{}, f.err
+}
+func (f failingReader) AppendHistory(context.Context, cases.HistoryEntry) error { return f.err }
+
+func agentHandler(cr CaseStore) http.Handler {
 	return New(Options{Cases: cr, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
 }
 
@@ -63,7 +68,7 @@ func TestAgentCase(t *testing.T) {
 		name   string
 		method string
 		path   string
-		reader CaseReader
+		reader CaseStore
 		code   int
 		errKey string
 	}{
@@ -141,3 +146,7 @@ func (slowReader) Get(ctx context.Context, _ string) (cases.Case, error) {
 	return cases.Case{}, ctx.Err()
 }
 func (slowReader) ListHistory(context.Context, string) ([]cases.HistoryEntry, error) { return nil, nil }
+func (slowReader) UpdateStatus(context.Context, string, int, cases.Status, time.Time) (cases.Case, error) {
+	return cases.Case{}, nil
+}
+func (slowReader) AppendHistory(context.Context, cases.HistoryEntry) error { return nil }

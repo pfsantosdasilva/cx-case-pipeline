@@ -9,10 +9,12 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 )
 
-// CaseReader is the read side of the case store used by the agent API.
-type CaseReader interface {
+// CaseStore is the part of the case repository used by the agent API.
+type CaseStore interface {
 	Get(ctx context.Context, id string) (cases.Case, error)
 	ListHistory(ctx context.Context, caseID string) ([]cases.HistoryEntry, error)
+	UpdateStatus(ctx context.Context, id string, expectedVersion int, to cases.Status, at time.Time) (cases.Case, error)
+	AppendHistory(ctx context.Context, e cases.HistoryEntry) error
 }
 
 type caseView struct {
@@ -54,13 +56,23 @@ func (a *api) agentCase(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		return
 	}
-	var hist []cases.HistoryEntry
-	if err == nil {
-		hist, err = a.opts.Cases.ListHistory(ctx, id)
-	}
 	if err != nil {
-		a.opts.Logger.Error("load case for agent", "case_id", id, "error", err.Error())
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+		a.internalError(w, "load case for agent", id, err)
+		return
+	}
+	a.writeCaseView(ctx, w, c)
+}
+
+func (a *api) internalError(w http.ResponseWriter, msg, id string, err error) {
+	a.opts.Logger.Error(msg, "case_id", id, "error", err.Error())
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+}
+
+// writeCaseView answers 200 with the case and its history.
+func (a *api) writeCaseView(ctx context.Context, w http.ResponseWriter, c cases.Case) {
+	hist, err := a.opts.Cases.ListHistory(ctx, c.ID)
+	if err != nil {
+		a.internalError(w, "load case history for agent", c.ID, err)
 		return
 	}
 	resp := agentCaseResponse{
