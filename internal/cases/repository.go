@@ -27,6 +27,9 @@ type Repository interface {
 	// Classify moves a received case to classified and stores its category,
 	// with the same version and transition checks as UpdateStatus.
 	Classify(ctx context.Context, id string, expectedVersion int, category string, at time.Time) (Case, error)
+	// List returns cases (optionally only those in status), newest UpdatedAt
+	// first, at most limit of them.
+	List(ctx context.Context, status *Status, limit int) ([]Case, error)
 	// AppendHistory adds an entry; ErrAlreadyExists if its ID is taken.
 	AppendHistory(ctx context.Context, e HistoryEntry) error
 	// ListHistory returns all entries of a case, oldest first.

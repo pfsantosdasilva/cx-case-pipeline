@@ -1,0 +1,29 @@
+:root { --fg: #1c2330; --muted: #5b6575; --line: #dde2ea; --bg: #f6f7f9; --card: #fff; --accent: #2457c5; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+header a { font-weight: 600; color: var(--fg); text-decoration: none; }
+#updated, .muted { color: var(--muted); font-size: 13px; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+a { color: var(--accent); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.filters button, button.primary { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); cursor: pointer; }
+.filters button[aria-pressed="true"], button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; color: var(--muted); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e8ebf0; white-space: nowrap; }
+.badge.received, .badge.classified { background: #e3ecff; }
+.badge.human_queue { background: #ffe9c7; }
+.badge.routed, .badge.auto_replied { background: #e0f3e4; }
+.badge.resolved { background: #d5d9df; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; margin-bottom: 12px; }
+pre { white-space: pre-wrap; word-break: break-word; margin: 0; font: inherit; }
+ol.history { list-style: none; margin: 0; padding: 0; }
+ol.history li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+textarea { width: 100%; min-height: 80px; font: inherit; padding: 8px; }
+.error { color: #b3261e; }
+@media (max-width: 600px) {
+  .hide-sm { display: none; }
+  main { padding: 8px; }
+}

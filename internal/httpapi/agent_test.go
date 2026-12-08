@@ -23,6 +23,10 @@ func (f failingReader) ListHistory(context.Context, string) ([]cases.HistoryEntr
 	return nil, f.err
 }
 
+func (f failingReader) List(context.Context, *cases.Status, int) ([]cases.Case, error) {
+	return nil, f.err
+}
+
 func (f failingReader) UpdateStatus(context.Context, string, int, cases.Status, time.Time) (cases.Case, error) {
 	return cases.Case{}, f.err
 }
@@ -146,6 +150,10 @@ func (slowReader) Get(ctx context.Context, _ string) (cases.Case, error) {
 	return cases.Case{}, ctx.Err()
 }
 func (slowReader) ListHistory(context.Context, string) ([]cases.HistoryEntry, error) { return nil, nil }
+func (slowReader) List(ctx context.Context, _ *cases.Status, _ int) ([]cases.Case, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
 func (slowReader) UpdateStatus(context.Context, string, int, cases.Status, time.Time) (cases.Case, error) {
 	return cases.Case{}, nil
 }

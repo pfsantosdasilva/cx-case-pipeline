@@ -12,6 +12,7 @@ import (
 // CaseStore is the part of the case repository used by the agent API.
 type CaseStore interface {
 	Get(ctx context.Context, id string) (cases.Case, error)
+	List(ctx context.Context, status *cases.Status, limit int) ([]cases.Case, error)
 	ListHistory(ctx context.Context, caseID string) ([]cases.HistoryEntry, error)
 	UpdateStatus(ctx context.Context, id string, expectedVersion int, to cases.Status, at time.Time) (cases.Case, error)
 	AppendHistory(ctx context.Context, e cases.HistoryEntry) error
