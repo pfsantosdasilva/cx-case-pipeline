@@ -79,6 +79,7 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:PutItem",
       "dynamodb:UpdateItem",
       "dynamodb:Query",
+      "dynamodb:Scan",
       "dynamodb:DescribeTable",
     ]
     resources = [var.table_arn]

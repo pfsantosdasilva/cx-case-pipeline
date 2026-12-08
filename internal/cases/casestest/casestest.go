@@ -314,4 +314,59 @@ func RunRepositoryTests(t *testing.T, newRepo func(t *testing.T) cases.Repositor
 			t.Fatal("want validation error")
 		}
 	})
+
+	run("list newest first, filtered by status, limited", func(t *testing.T, r cases.Repository) {
+		var ids []string
+		for i := 0; i < 3; i++ {
+			c := newCase(t)
+			if err := r.Create(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, c.ID)
+		}
+		// make the last created case the oldest update and move the first to classified
+		if _, err := r.Classify(ctx, ids[0], 1, "billing", base.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.UpdateStatus(ctx, ids[1], 1, cases.StatusHumanQueue, base.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		all, err := r.List(ctx, nil, 10)
+		if err != nil || len(all) != 3 {
+			t.Fatalf("all = %d, %v", len(all), err)
+		}
+		if all[0].ID != ids[0] || all[1].ID != ids[1] || all[2].ID != ids[2] {
+			t.Fatalf("order = %s %s %s, want %v", all[0].ID, all[1].ID, all[2].ID, ids)
+		}
+		if all[0].Category != "billing" || all[0].Subject == "" {
+			t.Fatalf("case not fully loaded: %+v", all[0])
+		}
+		st := cases.StatusHumanQueue
+		hq, err := r.List(ctx, &st, 10)
+		if err != nil || len(hq) != 1 || hq[0].ID != ids[1] {
+			t.Fatalf("human_queue = %v, %v", hq, err)
+		}
+		two, err := r.List(ctx, nil, 2)
+		if err != nil || len(two) != 2 || two[0].ID != ids[0] {
+			t.Fatalf("limit = %v, %v", two, err)
+		}
+	})
+
+	run("list ignores history and is empty when no cases", func(t *testing.T, r cases.Repository) {
+		got, err := r.List(ctx, nil, 10)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("empty = %v, %v", got, err)
+		}
+		c := newCase(t)
+		if err := r.Create(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.AppendHistory(ctx, entry(t, c.ID, base, cases.KindReceived)); err != nil {
+			t.Fatal(err)
+		}
+		got, err = r.List(ctx, nil, 10)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("got %d, %v", len(got), err)
+		}
+	})
 }

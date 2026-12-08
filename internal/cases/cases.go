@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/mail"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -128,4 +129,14 @@ func (c Case) Validate() error {
 		add("version must be >= 1")
 	}
 	return errors.Join(errs...)
+}
+
+// SortNewestFirst orders cs by UpdatedAt descending, then ID descending.
+func SortNewestFirst(cs []Case) {
+	sort.Slice(cs, func(i, j int) bool {
+		if !cs[i].UpdatedAt.Equal(cs[j].UpdatedAt) {
+			return cs[i].UpdatedAt.After(cs[j].UpdatedAt)
+		}
+		return cs[i].ID > cs[j].ID
+	})
 }

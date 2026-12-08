@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/web"
 )
 
 // Checker probes one dependency.
@@ -26,8 +28,8 @@ type Options struct {
 	Webhook http.Handler
 	// Form, when set, serves POST /v1/cases.
 	Form http.Handler
-	// Cases, when set, serves GET /v1/agent/cases/{id} and
-	// POST /v1/agent/cases/{id}/resolve.
+	// Cases, when set, serves GET /v1/agent/cases, GET /v1/agent/cases/{id},
+	// POST /v1/agent/cases/{id}/resolve and the dashboard under /agent/.
 	Cases CaseStore
 	// CaseTimeout bounds each case lookup, default 3s.
 	CaseTimeout time.Duration
@@ -60,8 +62,10 @@ func New(opts Options) http.Handler {
 	}
 	if opts.Cases != nil {
 		// Behind Cloudflare Access only; in-app agent auth comes in a later PR.
+		mux.HandleFunc("GET /v1/agent/cases", a.listCases)
 		mux.HandleFunc("GET /v1/agent/cases/{id}", a.agentCase)
 		mux.HandleFunc("POST /v1/agent/cases/{id}/resolve", a.resolveCase)
+		mux.Handle("/agent/", web.Handler())
 	}
 	return mux
 }

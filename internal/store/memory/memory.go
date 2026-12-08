@@ -125,3 +125,20 @@ func (r *Repo) ListHistory(_ context.Context, caseID string) ([]cases.HistoryEnt
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
+
+// List implements cases.Repository.
+func (r *Repo) List(_ context.Context, status *cases.Status, limit int) ([]cases.Case, error) {
+	r.mu.Lock()
+	out := make([]cases.Case, 0, len(r.cases))
+	for _, c := range r.cases {
+		if status == nil || c.Status == *status {
+			out = append(out, c)
+		}
+	}
+	r.mu.Unlock()
+	cases.SortNewestFirst(out)
+	if limit >= 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

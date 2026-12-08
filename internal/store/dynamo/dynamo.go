@@ -28,6 +28,7 @@ type API interface {
 	GetItem(ctx context.Context, in *dynamodb.GetItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
 	PutItem(ctx context.Context, in *dynamodb.PutItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
+	Scan(ctx context.Context, in *dynamodb.ScanInput, opts ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error)
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }
 
@@ -248,6 +249,48 @@ func (r *Repo) ListHistory(ctx context.Context, caseID string) ([]cases.HistoryE
 				CaseID: it.CaseID, ID: it.ID, At: it.At.UTC(), Kind: it.Kind, Actor: it.Actor, Data: it.Data,
 			})
 		}
+	}
+	return out, nil
+}
+
+// maxScanPages bounds the work of one List call.
+const maxScanPages = 5
+
+// List implements cases.Repository. It scans the table (a few pages at most)
+// and sorts in Go: fine while items expire after 24 h; a status GSI replaces
+// this if volume grows.
+func (r *Repo) List(ctx context.Context, status *cases.Status, limit int) ([]cases.Case, error) {
+	filter := "SK = :meta"
+	names := map[string]string(nil)
+	values := map[string]types.AttributeValue{":meta": &types.AttributeValueMemberS{Value: skMeta}}
+	if status != nil {
+		filter += " AND #s = :status"
+		names = map[string]string{"#s": "status"}
+		values[":status"] = &types.AttributeValueMemberS{Value: string(*status)}
+	}
+	pager := dynamodb.NewScanPaginator(r.api, &dynamodb.ScanInput{
+		TableName:                 aws.String(r.table),
+		FilterExpression:          aws.String(filter),
+		ExpressionAttributeNames:  names,
+		ExpressionAttributeValues: values,
+	})
+	out := []cases.Case{}
+	for page := 0; pager.HasMorePages() && page < maxScanPages && len(out) < limit; page++ {
+		res, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("dynamodb scan cases: %w", err)
+		}
+		var items []caseItem
+		if err := attributevalue.UnmarshalListOfMaps(res.Items, &items); err != nil {
+			return nil, fmt.Errorf("unmarshal cases: %w", err)
+		}
+		for _, it := range items {
+			out = append(out, it.toCase())
+		}
+	}
+	cases.SortNewestFirst(out)
+	if limit >= 0 && len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }
