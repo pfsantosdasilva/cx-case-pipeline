@@ -27,7 +27,7 @@ const (
 // History data caps.
 const (
 	MaxDataKeys  = 20
-	MaxDataBytes = 2000
+	MaxDataBytes = 10000
 )
 
 var kindRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
