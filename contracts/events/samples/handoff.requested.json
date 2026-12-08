@@ -1,0 +1,8 @@
+{
+  "event_id": "evt-0002",
+  "conversation_id": "conv-42",
+  "account_id": "ACC-1",
+  "message": "I was charged twice for my last order and the bot cannot help.",
+  "requested_at": "2026-12-08T10:05:00Z",
+  "reason": "customer asked for a human"
+}

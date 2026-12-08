@@ -1,0 +1,9 @@
+{
+  "event_id": "evt-0001",
+  "incident_id": "INC-1001",
+  "service": "payments-api",
+  "severity": "high",
+  "summary": "Elevated error rate on card payments",
+  "detected_at": "2026-12-08T10:00:00Z",
+  "account_ids": ["ACC-1", "ACC-2"]
+}

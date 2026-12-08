@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cx-case-pipeline/contracts/events/case.resolved.json",
+  "title": "case.resolved",
+  "description": "A case was resolved. EventBridge detail object.",
+  "type": "object",
+  "required": ["event_id", "case_id", "resolved_by", "resolution", "resolved_at"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1, "maxLength": 100},
+    "case_id": {"type": "string", "minLength": 1, "maxLength": 100},
+    "resolved_by": {"type": "string", "minLength": 1, "maxLength": 100},
+    "resolution": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "resolved_at": {"type": "string", "format": "date-time"}
+  }
+}
