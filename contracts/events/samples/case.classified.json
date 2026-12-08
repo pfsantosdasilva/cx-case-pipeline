@@ -1,0 +1,9 @@
+{
+  "event_id": "evt-0003",
+  "case_id": "01JEXAMPLE0000000000000001",
+  "category": "billing",
+  "urgency": "medium",
+  "confidence": 0.92,
+  "action": "auto_reply",
+  "classified_at": "2026-12-08T10:06:00Z"
+}

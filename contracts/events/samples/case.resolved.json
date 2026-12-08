@@ -1,0 +1,7 @@
+{
+  "event_id": "evt-0004",
+  "case_id": "01JEXAMPLE0000000000000001",
+  "resolved_by": "agent",
+  "resolution": "Duplicate charge refunded.",
+  "resolved_at": "2026-12-08T11:00:00Z"
+}

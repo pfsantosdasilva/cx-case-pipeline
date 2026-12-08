@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cx-case-pipeline/contracts/events/incident.detected.json",
+  "title": "incident.detected",
+  "description": "An incident was detected upstream. EventBridge detail object.",
+  "type": "object",
+  "required": ["event_id", "incident_id", "service", "severity", "summary", "detected_at"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1, "maxLength": 100},
+    "incident_id": {"type": "string", "minLength": 1, "maxLength": 100},
+    "service": {"type": "string", "minLength": 1, "maxLength": 100},
+    "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "detected_at": {"type": "string", "format": "date-time"},
+    "account_ids": {"type": "array", "maxItems": 100, "items": {"type": "string", "minLength": 1, "maxLength": 100}}
+  }
+}
