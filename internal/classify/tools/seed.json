@@ -1,0 +1,25 @@
+{
+  "accounts": [
+    {"id": "ACC-1001", "plan": "free", "status": "active", "open_balance_cents": 0},
+    {"id": "ACC-1002", "plan": "pro", "status": "active", "open_balance_cents": 4900},
+    {"id": "ACC-1003", "plan": "pro", "status": "past_due", "open_balance_cents": 9800},
+    {"id": "ACC-1004", "plan": "enterprise", "status": "active", "open_balance_cents": 0},
+    {"id": "ACC-1005", "plan": "free", "status": "suspended", "open_balance_cents": 1500}
+  ],
+  "orders": [
+    {"id": "ORD-5001", "account_id": "ACC-1001", "status": "delivered", "amount_cents": 2500, "shipped_hours_ago": 120},
+    {"id": "ORD-5002", "account_id": "ACC-1002", "status": "shipped", "amount_cents": 4900, "shipped_hours_ago": 20},
+    {"id": "ORD-5003", "account_id": "ACC-1002", "status": "delayed", "amount_cents": 12900, "shipped_hours_ago": 96},
+    {"id": "ORD-5004", "account_id": "ACC-1003", "status": "lost", "amount_cents": 7600, "shipped_hours_ago": 200},
+    {"id": "ORD-5005", "account_id": "ACC-1004", "status": "processing", "amount_cents": 99000},
+    {"id": "ORD-5006", "account_id": "ACC-1004", "status": "delivered", "amount_cents": 45000, "shipped_hours_ago": 300},
+    {"id": "ORD-5007", "account_id": "ACC-1005", "status": "cancelled", "amount_cents": 1500},
+    {"id": "ORD-5008", "account_id": "ACC-1001", "status": "shipped", "amount_cents": 3200, "shipped_hours_ago": 6}
+  ],
+  "incidents": [
+    {"id": "INC-9001", "service": "payments", "title": "Elevated card payment failures", "status": "investigating", "started_minutes_ago": 45},
+    {"id": "INC-9002", "service": "api", "title": "Increased API latency", "status": "resolved", "started_minutes_ago": 600},
+    {"id": "INC-9003", "service": "shipping", "title": "Carrier tracking updates delayed", "status": "monitoring", "started_minutes_ago": 1300},
+    {"id": "INC-9004", "service": "login", "title": "Login outage (old)", "status": "resolved", "started_minutes_ago": 2400}
+  ]
+}

@@ -93,3 +93,15 @@ func TestParseModelText(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaReserve(t *testing.T) {
+	q := &Quota{Global: &ratelimit.Memory{Limit: 2, Window: 24 * time.Hour}}
+	for i := 0; i < 2; i++ {
+		if err := q.Reserve(t.Context(), cases.SourceForm); err != nil {
+			t.Fatalf("reserve %d: %v", i, err)
+		}
+	}
+	if err := q.Reserve(t.Context(), cases.SourceForm); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("over limit: %v", err)
+	}
+}
