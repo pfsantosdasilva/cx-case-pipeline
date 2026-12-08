@@ -15,6 +15,7 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/bedrock"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/tools"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
 	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
@@ -22,23 +23,30 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/worker"
 )
 
-// newClassifier is the single place that picks the classifier. The quota
-// decorator wraps both providers so local runs exercise the same path.
+// newClassifier is the single place that picks the classifier. Both providers
+// get the same read-only tools and the same daily quota: the fake path wraps
+// the call in Quota, Bedrock counts every model call of its tool loop itself.
 func newClassifier(ctx context.Context, cfg config.Config, clients *awsx.Clients) (classify.Classifier, error) {
-	var next classify.Classifier = classify.Fake{}
+	reg, err := tools.NewRegistry(time.Now)
+	if err != nil {
+		return nil, err
+	}
+	const day = 24 * time.Hour
+	q := &classify.Quota{
+		Global:    dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.LLMDailyLimit, day),
+		PerSource: dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.LLMSourceDailyLimit, day),
+	}
 	if cfg.LLMProvider == "bedrock" {
 		br, err := awsx.NewBedrock(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
-		next = bedrock.New(br, cfg.BedrockModelID)
+		b := bedrock.New(br, cfg.BedrockModelID, reg)
+		b.Gate = q.Reserve
+		return b, nil
 	}
-	const day = 24 * time.Hour
-	return &classify.Quota{
-		Next:      next,
-		Global:    dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.LLMDailyLimit, day),
-		PerSource: dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.LLMSourceDailyLimit, day),
-	}, nil
+	q.Next = classify.Fake{Tools: reg}
+	return q, nil
 }
 
 func main() {
