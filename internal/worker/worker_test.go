@@ -449,3 +449,91 @@ func TestHandleRulesVersionConflict(t *testing.T) {
 		}
 	})
 }
+
+// slowClassifier advances a fake wall clock on every call and records the
+// deadline of the context it was given.
+type slowClassifier struct {
+	wall      *time.Time
+	took      time.Duration
+	res       classify.Result
+	calls     int
+	remaining []time.Duration
+}
+
+func (s *slowClassifier) Classify(ctx context.Context, _ classify.Input) (classify.Result, error) {
+	s.calls++
+	if dl, ok := ctx.Deadline(); ok {
+		s.remaining = append(s.remaining, time.Until(dl))
+	}
+	*s.wall = s.wall.Add(s.took)
+	return s.res, nil
+}
+
+func TestHandleDeadlineBudget(t *testing.T) {
+	tests := []struct {
+		name       string
+		budget     time.Duration // time to the invocation deadline; 0 = no deadline
+		wantCalls  int
+		wantFailed []string
+	}{
+		{"no deadline behaves as before", 0, 3, []string{}},
+		{"fits all calls", 40 * time.Second, 3, []string{}},
+		{"deadline fits one call", 14 * time.Second, 1, []string{"m2", "m3"}},
+		{"deadline fits none", 5 * time.Second, 0, []string{"m1", "m2", "m3"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := memory.New()
+			base := time.Now()
+			wall := base
+			cl := &slowClassifier{wall: &wall, took: 10 * time.Second, res: okResult()}
+			h := &Handler{Repo: repo, Classifier: cl, Timeout: 10 * time.Second, DeadlineMargin: 2 * time.Second,
+				Wall: func() time.Time { return wall }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			var ev events.SQSEvent
+			var ids []string
+			for i := 1; i <= 3; i++ {
+				c := newCase(t, repo)
+				ids = append(ids, c.ID)
+				ev.Records = append(ev.Records, caseMsg(fmt.Sprintf("m%d", i), c.ID))
+				// Last delivery: a skipped message must still not go to the human queue.
+				ev.Records[i-1].Attributes = map[string]string{"ApproximateReceiveCount": "3"}
+			}
+			ctx := t.Context()
+			if tc.budget > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, base.Add(tc.budget))
+				defer cancel()
+			}
+			resp, err := h.Handle(ctx, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cl.calls != tc.wantCalls {
+				t.Errorf("calls = %d, want %d", cl.calls, tc.wantCalls)
+			}
+			if got := failedIDs(resp); fmt.Sprint(got) != fmt.Sprint(tc.wantFailed) {
+				t.Errorf("failed = %v, want %v", got, tc.wantFailed)
+			}
+			for i, id := range ids {
+				c, err := repo.Get(t.Context(), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i >= tc.wantCalls && c.Status != cases.StatusReceived {
+					t.Errorf("skipped case %d status = %s, want received (no fallback)", i+1, c.Status)
+				}
+				if i >= tc.wantCalls {
+					hist, _ := repo.ListHistory(t.Context(), id)
+					if len(hist) != 0 {
+						t.Errorf("skipped case %d has %d history entries, want 0", i+1, len(hist))
+					}
+				}
+			}
+			for _, r := range cl.remaining {
+				if r > 10*time.Second {
+					t.Errorf("call context allowed %v, want <= 10s", r)
+				}
+			}
+		})
+	}
+}

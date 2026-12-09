@@ -20,6 +20,13 @@ import (
 // DefaultClassifyTimeout bounds one classifier call.
 const DefaultClassifyTimeout = 10 * time.Second
 
+// DefaultDeadlineMargin is the time kept free before the Lambda deadline.
+const DefaultDeadlineMargin = 2 * time.Second
+
+// errDeadline marks a message that was not attempted because the batch
+// context has too little time left. It is retried without touching the case.
+var errDeadline = errors.New("not enough time left in the invocation")
+
 // DefaultMaxReceiveCount matches maxReceiveCount of the queue's redrive policy.
 const DefaultMaxReceiveCount = 3
 
@@ -34,6 +41,12 @@ type Handler struct {
 	// leaving it in `received` once the message reaches the DLQ.
 	MaxReceiveCount int // defaults to DefaultMaxReceiveCount
 	Logger          *slog.Logger
+	// DeadlineMargin is kept free before the invocation deadline; a message is
+	// not started when less than Timeout+DeadlineMargin remains. Defaults to
+	// DefaultDeadlineMargin.
+	DeadlineMargin time.Duration
+	// Wall is the clock used for deadline checks; defaults to time.Now.
+	Wall func() time.Time
 }
 
 type messageBody struct {
@@ -49,13 +62,49 @@ func (h *Handler) Handle(ctx context.Context, ev events.SQSEvent) (events.SQSEve
 		logger = slog.Default()
 	}
 	failures := []events.SQSBatchItemFailure{}
+	skipped := 0
 	for _, m := range ev.Records {
 		if err := h.processMessage(ctx, logger, m); err != nil {
+			if errors.Is(err, errDeadline) {
+				skipped++
+				failures = append(failures, events.SQSBatchItemFailure{ItemIdentifier: m.MessageId})
+				continue
+			}
 			logger.WarnContext(ctx, "message failed, will be retried", "message_id", m.MessageId, "error", err.Error())
 			failures = append(failures, events.SQSBatchItemFailure{ItemIdentifier: m.MessageId})
 		}
 	}
+	if skipped > 0 {
+		logger.WarnContext(ctx, "messages skipped, not enough time before the invocation deadline", "skipped", skipped)
+	}
 	return events.SQSEventResponse{BatchItemFailures: failures}, nil
+}
+
+// callTimeout returns the timeout for one classifier call. ok is false when
+// less than timeout+margin remains before the context deadline, so the call
+// must not start. Without a deadline the configured timeout is used.
+func (h *Handler) callTimeout(ctx context.Context) (time.Duration, bool) {
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = DefaultClassifyTimeout
+	}
+	dl, has := ctx.Deadline()
+	if !has {
+		return timeout, true
+	}
+	margin := h.DeadlineMargin
+	if margin <= 0 {
+		margin = DefaultDeadlineMargin
+	}
+	wall := time.Now
+	if h.Wall != nil {
+		wall = h.Wall
+	}
+	remaining := dl.Sub(wall()) - margin
+	if remaining < timeout {
+		return 0, false
+	}
+	return timeout, true
 }
 
 func (h *Handler) now() time.Time {
@@ -92,9 +141,9 @@ func (h *Handler) processMessage(ctx context.Context, logger *slog.Logger, m eve
 		return nil
 	}
 
-	timeout := h.Timeout
-	if timeout <= 0 {
-		timeout = DefaultClassifyTimeout
+	timeout, ok := h.callTimeout(ctx)
+	if !ok {
+		return errDeadline
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
