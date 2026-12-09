@@ -68,3 +68,19 @@ func TestIndexHasNoInlineCode(t *testing.T) {
 		t.Fatal("inline script")
 	}
 }
+
+func TestAppScriptSafeAndHasQueue(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/agent/app.js", nil))
+	js := rec.Body.String()
+	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "document.write"} {
+		if strings.Contains(js, bad) {
+			t.Fatalf("app.js uses %s", bad)
+		}
+	}
+	for _, want := range []string{"Human queue", "/resolve"} {
+		if !strings.Contains(js, want) {
+			t.Fatalf("app.js missing %q", want)
+		}
+	}
+}
