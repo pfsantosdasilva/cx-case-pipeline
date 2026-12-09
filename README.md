@@ -36,6 +36,59 @@ docker build -t cx-case-pipeline-api .   # optional: run the API locally in a co
 
 `cmd/api` serves API Gateway HTTP API (payload v2) events when `AWS_LAMBDA_RUNTIME_API` is set and runs a plain HTTP server otherwise.
 
+## Design
+
+Cases arrive from a web form or a signed webhook. The API validates and stores the case, then queues it. A
+worker takes it from the queue, asks a small Bedrock model to classify it (with read-only lookup tools), and
+applies deterministic rules that choose the action: automatic reply, routing to a team, or the human queue. Every
+step is appended to the case history. The model never decides the action. Records expire after 24 hours. Events
+from other services (`incident.detected`, `handoff.requested`) and the events this service announces
+(`case.classified`, `case.resolved`) have schemas in `contracts/events/`; consuming and publishing them is not
+built yet.
+
+```
+form / signed webhook
+        |
+   API (Lambda) --> DynamoDB: case + "received" history   (duplicates: same case ID, one case)
+        |
+      SQS (+ DLQ)
+        |
+ worker (Lambda) --> quota check --> Bedrock classify (read-only tools)
+        |
+   rules (pure Go) --> DynamoDB: classified / rule_applied / status history
+        |
+ agent dashboard and human queue (Cloudflare Access)
+```
+
+Decisions are recorded in [docs/adr](docs/adr).
+
+## Guardrails
+
+- The model only classifies; rules decide the action, and low confidence goes to a human
+  ([ADR 0003](docs/adr/0003-llm-classifies-rules-decide.md)).
+- Small model, temperature 0, 300 output tokens, truncated input, read-only tools, at most four model calls per
+  case ([ADR 0004](docs/adr/0004-cost-and-abuse-guardrails.md)).
+- Global and per-source daily quotas are checked before each model call; the form is rate limited per visitor.
+- Duplicate webhooks create one case, and the worker is idempotent
+  ([ADR 0002](docs/adr/0002-single-dynamodb-table.md)).
+- Queue with partial batch failures, a dead letter queue after 3 receives, and a fallback to the human queue on
+  the last attempt.
+- The API is reachable only through Cloudflare (origin header, `execute-api` disabled), and the agent pages sit
+  behind Cloudflare Access ([ADR 0005](docs/adr/0005-cloudflare-front-door.md)).
+- Secrets are in SSM Parameter Store, never in Terraform state or in the repository.
+
+## Cost
+
+The design target is at most US$ 1 per month. Everything bills per request: Lambda (arm64, 128 MB), API Gateway
+HTTP API, SQS, on-demand DynamoDB with free TTL deletes, SSM standard parameters, and Bedrock Nova Micro. There is
+no VPC, NAT gateway, load balancer or always-on compute ([ADR 0001](docs/adr/0001-serverless-on-lambda.md)).
+At demo traffic (a few hundred cases a month) these services stay at or near their free tiers, and the daily
+model quotas cap the Bedrock spend whatever the traffic. Cloudflare is used on the existing domain.
+
+- Budget alerts: a project budget of US$ 1 (actual and forecast) and account budgets, sent by email.
+- `make cost-report` shows month-to-date cost for the `project` tag and for the account.
+- `make kill` stops the API and the worker immediately; `make revive` restores them.
+
 ## Custom domain
 
 The domain `cases.paulofsantos.com` lives in Cloudflare, not Route 53. After the first deploy, run `make outputs`
