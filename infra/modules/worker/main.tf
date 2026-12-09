@@ -130,7 +130,8 @@ resource "aws_lambda_event_source_mapping" "queue" {
   batch_size              = 3
   function_response_types = ["ReportBatchItemFailures"]
 
-  # 3 messages x 10 s classifier timeout stays inside the 30 s function timeout.
+  # 3 messages x 10 s classifier timeout can exceed the 30 s function timeout; the
+  # worker stops starting messages near the deadline and reports them as failures.
 
   # Batching window 0: classify as soon as messages arrive.
   scaling_config {
