@@ -78,4 +78,12 @@ out2="$("$tmp/webhooksign" "$ref")"
 grep -q '"duplicate":true' <<<"$out2" || fail "duplicate flag missing: $out2"
 grep -q "\"id\":\"$id\"" <<<"$out2" || fail "duplicate returned a different case id: $out2"
 
+step "resolving case $id"
+code="$(curl -s -o "$tmp/resolve.json" -w '%{http_code}' -X POST -H "X-Origin-Auth: $ORIGIN_AUTH" \
+  -H 'Content-Type: application/json' -d '{"resolution":"e2e: handled by an agent"}' "$base/v1/agent/cases/$id/resolve")"
+[ "$code" = 200 ] || fail "resolve: expected 200, got $code: $(cat "$tmp/resolve.json")"
+detail="$(agent_get "/v1/agent/cases/$id")" || fail "agent case API request failed after resolve"
+grep -q '"status":"resolved"' <<<"$detail" || fail "case not 'resolved' after resolve: $detail"
+grep -q '"kind":"resolved"' <<<"$detail" || fail "history has no 'resolved' entry: $detail"
+
 result=PASS

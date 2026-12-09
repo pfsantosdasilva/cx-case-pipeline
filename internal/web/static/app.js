@@ -1,5 +1,5 @@
 'use strict';
-// All case data is rendered with textContent / DOM APIs, never innerHTML.
+// All case data is rendered with textContent / DOM APIs only (no HTML string sinks).
 const STATUSES = ['received', 'classified', 'auto_replied', 'routed', 'human_queue', 'resolved'];
 const RESOLVABLE = ['auto_replied', 'routed', 'human_queue'];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -25,14 +25,15 @@ async function getJSON(url, headers) {
 }
 
 // ---- list view ----
-let filter = '';
+let filter = 'human_queue';
 let etag = '';
 let timer = null;
 
 function renderList(cases) {
   const filters = el('div', { class: 'filters' });
-  for (const s of ['', ...STATUSES]) {
-    const b = el('button', { type: 'button', 'aria-pressed': String(filter === s), text: s || 'all' });
+  const label = (s) => (s === 'human_queue' ? 'Human queue' : s || 'all');
+  for (const s of ['human_queue', '', ...STATUSES.filter((x) => x !== 'human_queue')]) {
+    const b = el('button', { type: 'button', 'aria-pressed': String(filter === s), text: label(s) });
     b.addEventListener('click', () => { filter = s; etag = ''; refresh(); });
     filters.append(b);
   }
@@ -49,7 +50,7 @@ function renderList(cases) {
       el('td', { text: when(c.updated_at) })));
   }
   table.append(body);
-  app.replaceChildren(filters, cases.length ? table : el('p', { class: 'muted', text: 'No cases.' }));
+  app.replaceChildren(filters, cases.length ? table : el('p', { class: 'muted', text: filter === 'human_queue' ? 'The human queue is empty.' : 'No cases.' }));
 }
 
 async function refresh() {
@@ -98,7 +99,7 @@ function showList() {
 }
 
 // ---- detail view ----
-async function showCase(id) {
+async function showCase(id, notice) {
   if (!ID_RE.test(id)) { app.replaceChildren(el('p', { class: 'error', text: 'Invalid case id.' })); return; }
   let res;
   try {
@@ -121,25 +122,37 @@ async function showCase(id) {
   }
   const parts = [el('p', {}, el('a', { href: '/agent/', text: '< all cases' })), card,
     el('div', { class: 'card' }, el('h3', { text: 'History' }), hist)];
+  if (notice) parts.push(el('p', { class: 'ok', role: 'status', text: notice }));
   if (RESOLVABLE.includes(c.status)) parts.push(resolveForm(id));
   app.replaceChildren(...parts);
 }
 
 function resolveForm(id) {
-  const ta = el('textarea', { maxlength: '2000', required: '', 'aria-label': 'Resolution' });
-  const msg = el('p', { class: 'muted' });
+  const ta = el('textarea', { id: 'resolution', maxlength: '2000', required: '' });
+  const msg = el('p', { class: 'muted', role: 'status' });
   const btn = el('button', { type: 'submit', class: 'primary', text: 'Resolve' });
-  const form = el('form', { class: 'card' }, el('h3', { text: 'Resolve' }), ta, el('p', {}, btn), msg);
+  const form = el('form', { class: 'card' }, el('h3', { text: 'Resolve' }),
+    el('label', { for: 'resolution', text: 'Resolution note (required, max 2000 characters)' }), ta, el('p', {}, btn), msg);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const note = ta.value.trim();
+    if (!note) { msg.textContent = 'Write a resolution note first.'; msg.className = 'error'; return; }
     btn.disabled = true;
+    msg.textContent = 'Resolving...';
+    msg.className = 'muted';
     try {
+      // The endpoint is idempotent by design (a repeat call on a resolved case returns 200 and writes nothing).
       const r = await fetch('/v1/agent/cases/' + encodeURIComponent(id) + '/resolve', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ resolution: ta.value }),
+        body: JSON.stringify({ resolution: note }),
       });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      await showCase(id);
+      if (!r.ok) {
+        let code = 'HTTP ' + r.status;
+        try { code = (await r.json()).error || code; } catch (_) { /* keep the status */ }
+        throw new Error(code);
+      }
+      etag = '';
+      await showCase(id, 'Case resolved.');
     } catch (e) {
       msg.textContent = 'Resolve failed: ' + e.message;
       msg.className = 'error';
