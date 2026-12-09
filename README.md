@@ -20,6 +20,12 @@ make down                          # stop and remove the stack
 
 Settings come from `.env` (copy `.env.example`); without it, `.env.example` is used.
 
+## End-to-end test
+
+`make e2e` starts the compose stack, the API and the worker, sends a signed webhook, waits for the fake LLM and
+rules to classify the case, and checks that a repeated webhook creates no second case. It cleans up after itself
+(`E2E_KEEP=1` leaves the stack running).
+
 ## Build
 
 ```sh

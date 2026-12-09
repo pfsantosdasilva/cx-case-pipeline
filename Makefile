@@ -43,6 +43,9 @@ test-integration: ## Integration tests against the compose stack
 	docker compose up -d --wait
 	AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local go test -race -count=1 -tags=integration ./...
 
+e2e: ## Local end-to-end gate: stack, api, worker, signed webhook, classification, idempotency
+	@bash scripts/e2e.sh
+
 dev: ## Start the compose stack and run the API locally
 	docker compose up -d --wait
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
