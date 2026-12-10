@@ -18,11 +18,13 @@ TF := terraform -chdir=infra
 TFB := terraform -chdir=infra/bootstrap
 WEBHOOK_SECRET_PARAM := /cx-case-pipeline/webhook-secret
 ORIGIN_SECRET_PARAM := /cx-case-pipeline/origin-auth
+AGENT_HASH_PARAM := /cx-case-pipeline/agent-password-hash
+SESSION_KEY_PARAM := /cx-case-pipeline/session-key
 API_FN := cx-case-pipeline-api
 WORKER_FN := cx-case-pipeline-worker
 EVENTS_FN := cx-case-pipeline-events
 
-.PHONY: bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
+.PHONY: bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate agent-password session-key-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -169,6 +171,30 @@ origin-secret-rotate: ## Replace the origin-auth secret with a new random value 
 		| sed 's|^|$(ORIGIN_SECRET_PARAM) is now version |'
 	@echo "1. Cloudflare: Rules > Request Header Transform rule > X-Origin-Auth = new value (AWS console > Parameter Store > Show decrypted value)"
 	@echo "2. make kill && make revive  (forces a cold start so the API reads the new value)"
+
+agent-password: ## Set the support-agent password (hidden prompt; only a PBKDF2 hash goes to SSM); creates the session key if missing
+	@bash -c 'set -eu; \
+		read -rsp "Agent password: " p1 </dev/tty; echo >&2; read -rsp "Repeat password: " p2 </dev/tty; echo >&2; \
+		[ -n "$$p1" ] && [ "$$p1" = "$$p2" ] || { echo "empty or different passwords" >&2; exit 1; }; \
+		hash="$$(printf "%s\n" "$$p1" | go run ./cmd/agentpass)"; unset p1 p2; \
+		aws ssm put-parameter --name $(AGENT_HASH_PARAM) --type SecureString --value "$$hash" --no-overwrite \
+			--tags Key=project,Value=cx-case-pipeline >/dev/null 2>&1 \
+		|| aws ssm put-parameter --name $(AGENT_HASH_PARAM) --type SecureString --value "$$hash" --overwrite >/dev/null; \
+		echo "$(AGENT_HASH_PARAM) saved"'
+	@if aws ssm get-parameter --name $(SESSION_KEY_PARAM) --query Parameter.Version --output text >/dev/null 2>&1; then \
+		echo "$(SESSION_KEY_PARAM) exists"; \
+	else \
+		aws ssm put-parameter --name $(SESSION_KEY_PARAM) --type SecureString \
+			--value "$$(openssl rand -hex 32)" --no-overwrite --tags Key=project,Value=cx-case-pipeline >/dev/null \
+		&& echo "created $(SESSION_KEY_PARAM)"; \
+	fi
+	@echo "The API reads both at cold start: make kill && make revive to apply a changed password now."
+
+session-key-rotate: ## Replace the session key (logs every agent out; value never printed)
+	@aws ssm put-parameter --name $(SESSION_KEY_PARAM) --type SecureString \
+		--value "$$(openssl rand -hex 32)" --overwrite --query Version --output text \
+		| sed 's|^|$(SESSION_KEY_PARAM) is now version |'
+	@echo "make kill && make revive  (cold start) so the API uses the new key"
 
 outputs: ## Show the Terraform outputs (none are sensitive)
 	$(TF) output

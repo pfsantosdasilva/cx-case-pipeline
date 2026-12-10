@@ -22,27 +22,27 @@ func TestLoad(t *testing.T) {
 		want    Config
 		wantErr bool
 	}{
-		{name: "defaults", env: nil, want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuth: testOrigin, FormRateLimit: 5, FormRateWindow: 10 * time.Minute}},
+		{name: "defaults", env: nil, want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuth: testOrigin, AgentUsername: "agent", FormRateLimit: 5, FormRateWindow: 10 * time.Minute}},
 		{
 			name: "overrides",
 			env: map[string]string{
 				"HTTP_ADDR": "127.0.0.1:9000", "AWS_REGION": "eu-west-1",
 				"DYNAMODB_ENDPOINT": "http://localhost:8000", "SQS_ENDPOINT": "http://localhost:9324", "SQS_QUEUE_NAME": "q", "CASES_TABLE": "t-cases",
 			},
-			want: Config{HTTPAddr: "127.0.0.1:9000", Region: "eu-west-1", DynamoDBEndpoint: "http://localhost:8000", SQSEndpoint: "http://localhost:9324", SQSQueueName: "q", CasesTable: "t-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuth: testOrigin, FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
+			want: Config{HTTPAddr: "127.0.0.1:9000", Region: "eu-west-1", DynamoDBEndpoint: "http://localhost:8000", SQSEndpoint: "http://localhost:9324", SQSQueueName: "q", CasesTable: "t-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuth: testOrigin, AgentUsername: "agent", FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
 		},
 		{name: "missing secret", env: map[string]string{"WEBHOOK_SECRET": ""}, wantErr: true},
 		{
 			name: "secret from ssm param",
 			env:  map[string]string{"WEBHOOK_SECRET": "", "WEBHOOK_SECRET_PARAM": "/p/s"},
-			want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecretParam: "/p/s", OriginAuth: testOrigin, FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
+			want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecretParam: "/p/s", OriginAuth: testOrigin, AgentUsername: "agent", FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
 		},
 		{name: "missing origin auth", env: map[string]string{"ORIGIN_AUTH": ""}, wantErr: true},
 		{name: "short origin auth", env: map[string]string{"ORIGIN_AUTH": "too-short"}, wantErr: true},
 		{
 			name: "origin auth from ssm param",
 			env:  map[string]string{"ORIGIN_AUTH": "", "ORIGIN_AUTH_PARAM": "/p/o"},
-			want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuthParam: "/p/o", FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
+			want: Config{HTTPAddr: ":8080", Region: "us-east-1", SQSQueueName: "cases", CasesTable: "cx-cases", EventBusName: "cx-bus", BusOutQueueName: "bus-out", WebhookSecret: testSecret, OriginAuthParam: "/p/o", AgentUsername: "agent", FormRateLimit: 5, FormRateWindow: 10 * time.Minute},
 		},
 		{name: "short secret", env: map[string]string{"WEBHOOK_SECRET": "too-short"}, wantErr: true},
 		{name: "bad addr", env: map[string]string{"HTTP_ADDR": "8080"}, wantErr: true},
@@ -52,6 +52,7 @@ func TestLoad(t *testing.T) {
 		{name: "bad rate limit", env: map[string]string{"FORM_RATE_LIMIT": "0"}, wantErr: true},
 		{name: "bad rate window", env: map[string]string{"FORM_RATE_WINDOW": "soon"}, wantErr: true},
 		{name: "bad queue", env: map[string]string{"SQS_QUEUE_NAME": "a b"}, wantErr: true},
+		{name: "short session key", env: map[string]string{"SESSION_KEY": "short"}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -32,6 +32,9 @@ type Options struct {
 	// Cases, when set, serves GET /v1/agent/cases, GET /v1/agent/cases/{id},
 	// POST /v1/agent/cases/{id}/resolve and the dashboard under /agent/.
 	Cases CaseStore
+	// Agent protects the agent pages and API with a login. Without a usable
+	// configuration those routes answer 503 (never open).
+	Agent *AgentAuth
 	// CaseTimeout bounds each case lookup, default 3s.
 	CaseTimeout time.Duration
 	// Relay announces case.resolved on the bus; nil disables it. When the
@@ -71,11 +74,17 @@ func New(opts Options) http.Handler {
 		mux.Handle("POST /v1/cases", opts.Form)
 	}
 	if opts.Cases != nil {
-		// Behind Cloudflare Access only; in-app agent auth comes in a later PR.
-		mux.HandleFunc("GET /v1/agent/cases", a.listCases)
-		mux.HandleFunc("GET /v1/agent/cases/{id}", a.agentCase)
-		mux.HandleFunc("POST /v1/agent/cases/{id}/resolve", a.resolveCase)
-		mux.Handle("/agent/", web.Handler())
+		// Cloudflare Access sits in front in production; the session login
+		// below must hold on its own.
+		api := func(h http.HandlerFunc) http.Handler { return a.require(false, h) }
+		mux.Handle("GET /v1/agent/cases", api(a.listCases))
+		mux.Handle("GET /v1/agent/cases/{id}", api(a.agentCase))
+		mux.Handle("POST /v1/agent/cases/{id}/resolve", api(a.resolveCase))
+		mux.HandleFunc("GET "+loginPath, a.loginPage)
+		mux.HandleFunc("POST "+loginPath, a.login)
+		mux.HandleFunc("POST /agent/logout", a.logout)
+		mux.Handle("GET /agent/style.css", web.Handler()) // public: the login page needs it
+		mux.Handle("/agent/", a.require(true, web.Handler()))
 	}
 	return mux
 }

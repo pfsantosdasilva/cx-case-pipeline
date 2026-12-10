@@ -19,6 +19,11 @@ locals {
   # Shared secret Cloudflare sends as X-Origin-Auth (make origin-secret).
   origin_auth_param = "/${var.project}/origin-auth"
   origin_auth_arn   = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.origin_auth_param}"
+  # Agent login: PBKDF2 hash and session HMAC key (make agent-password).
+  agent_password_hash_param = "/${var.project}/agent-password-hash"
+  agent_password_hash_arn   = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.agent_password_hash_param}"
+  session_key_param         = "/${var.project}/session-key"
+  session_key_arn           = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.session_key_param}"
 }
 
 module "table" {
@@ -45,7 +50,12 @@ module "api" {
   webhook_secret_arn   = local.webhook_secret_arn
   origin_auth_param    = local.origin_auth_param
   origin_auth_arn      = local.origin_auth_arn
-  reserved_concurrency = var.reserved_concurrency
+
+  agent_password_hash_param = local.agent_password_hash_param
+  agent_password_hash_arn   = local.agent_password_hash_arn
+  session_key_param         = local.session_key_param
+  session_key_arn           = local.session_key_arn
+  reserved_concurrency      = var.reserved_concurrency
 }
 
 module "worker" {

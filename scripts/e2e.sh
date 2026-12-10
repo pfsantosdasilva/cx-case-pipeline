@@ -5,10 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export GOFLAGS="${GOFLAGS:--p=1}"
-envfile=.env; [ -f "$envfile" ] || envfile=.env.example
+# Defaults from .env.example, overridden by a local .env if there is one.
 set -a
-# shellcheck disable=SC1090
-. "./$envfile"
+. ./.env.example
+# shellcheck disable=SC1091
+[ -f .env ] && . ./.env
 set +a
 
 base="http://localhost${HTTP_ADDR:-:8080}"
@@ -52,7 +53,18 @@ for _ in $(seq 30); do
 done
 curl -fs -o /dev/null -H "X-Origin-Auth: $ORIGIN_AUTH" "$base/healthz" || fail "/healthz not ready after 30s"
 
-agent_get() { curl -fs -H "X-Origin-Auth: $ORIGIN_AUTH" "$base$1"; }
+jar="$tmp/cookies.txt"
+step "agent API without a session must be refused"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-Origin-Auth: $ORIGIN_AUTH" "$base/v1/agent/cases")"
+[ "$code" = 401 ] || fail "agent API without cookie: expected 401, got $code"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "X-Origin-Auth: $ORIGIN_AUTH" --data-urlencode "username=$AGENT_USERNAME" --data-urlencode "password=wrong" "$base/agent/login")"
+[ "$code" = 401 ] || fail "login with a wrong password: expected 401, got $code"
+step "logging in as the agent"
+code="$(curl -s -o /dev/null -w '%{http_code}' -c "$jar" -H "X-Origin-Auth: $ORIGIN_AUTH" \
+  --data-urlencode "username=$AGENT_USERNAME" --data-urlencode "password=local-dev-agent-password" "$base/agent/login")"
+[ "$code" = 303 ] || fail "login: expected 303, got $code"
+
+agent_get() { curl -fs -b "$jar" -H "X-Origin-Auth: $ORIGIN_AUTH" "$base$1"; }
 ref="e2e-$(date +%s)-$$"
 
 step "sending webhook $ref"
@@ -80,7 +92,7 @@ grep -q '"duplicate":true' <<<"$out2" || fail "duplicate flag missing: $out2"
 grep -q "\"id\":\"$id\"" <<<"$out2" || fail "duplicate returned a different case id: $out2"
 
 step "resolving case $id"
-code="$(curl -s -o "$tmp/resolve.json" -w '%{http_code}' -X POST -H "X-Origin-Auth: $ORIGIN_AUTH" \
+code="$(curl -s -o "$tmp/resolve.json" -w '%{http_code}' -X POST -b "$jar" -H "X-Origin-Auth: $ORIGIN_AUTH" \
   -H 'Content-Type: application/json' -d '{"resolution":"e2e: handled by an agent"}' "$base/v1/agent/cases/$id/resolve")"
 [ "$code" = 200 ] || fail "resolve: expected 200, got $code: $(cat "$tmp/resolve.json")"
 detail="$(agent_get "/v1/agent/cases/$id")" || fail "agent case API request failed after resolve"

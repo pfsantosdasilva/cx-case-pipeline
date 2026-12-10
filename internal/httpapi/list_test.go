@@ -180,7 +180,7 @@ func TestListCasesStoreError(t *testing.T) {
 }
 
 func TestListCasesTimeout(t *testing.T) {
-	h := New(Options{Cases: slowReader{}, CaseTimeout: 20 * time.Millisecond})
+	h := newAuthed(Options{Cases: slowReader{}, CaseTimeout: 20 * time.Millisecond})
 	if rec := getList(h, "/v1/agent/cases", nil); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("code = %d", rec.Code)
 	}

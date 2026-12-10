@@ -47,3 +47,26 @@ func resolveOne(ctx context.Context, g SecretGetter, what, value, param string) 
 	}
 	return v, nil
 }
+
+// ResolveAgentSecrets fills AgentPasswordHash and SessionKey from SSM when they
+// were not provided directly. A missing parameter is not an error: the value
+// stays empty and the agent routes stay closed until `make agent-password`
+// creates it. Any other failure is returned.
+func ResolveAgentSecrets(ctx context.Context, cfg Config, g SecretGetter) (Config, error) {
+	var err error
+	if cfg.AgentPasswordHash, err = resolveOptional(ctx, g, "agent password hash", cfg.AgentPasswordHash, cfg.AgentPasswordHashParam); err != nil {
+		return cfg, err
+	}
+	if cfg.SessionKey, err = resolveOptional(ctx, g, "session key", cfg.SessionKey, cfg.SessionKeyParam); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func resolveOptional(ctx context.Context, g SecretGetter, what, value, param string) (string, error) {
+	v, err := resolveOne(ctx, g, what, value, param)
+	if errors.Is(err, ErrSecretNotFound) {
+		return "", nil
+	}
+	return v, err
+}

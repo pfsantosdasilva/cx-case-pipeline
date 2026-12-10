@@ -31,11 +31,15 @@ func badRequest(w http.ResponseWriter, code string) {
 	writeJSON(w, http.StatusBadRequest, map[string]string{"error": code})
 }
 
-// resolvedBy names who resolved the case. Cloudflare Access sets the email
-// header (requests only reach the app through Cloudflare, see RequireOrigin);
-// in-app agent authentication replaces this in a later change.
+// resolvedBy names who resolved the case. The Cloudflare Access email wins
+// when present: it is the stronger identity (a named person, set by Cloudflare
+// after SSO; requests only reach the app through Cloudflare, see
+// RequireOrigin). Otherwise the logged-in session username is used.
 func resolvedBy(r *http.Request) string {
 	v := strings.TrimSpace(r.Header.Get(accessEmailHeader))
+	if v == "" {
+		v = sessionUser(r.Context())
+	}
 	if v == "" {
 		return defaultResolvedBy
 	}

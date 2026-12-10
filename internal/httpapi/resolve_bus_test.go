@@ -27,7 +27,7 @@ func (q *recordingQueue) Enqueue(_ context.Context, id string) error {
 
 func busAPI(repo *memory.Repo, pub *bustest.Publisher, q *recordingQueue) http.Handler {
 	lg := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	return New(Options{
+	return newAuthed(Options{
 		Cases: repo, Logger: lg, Requeue: q,
 		Relay: &bus.Relay{Outbox: repo, Publisher: pub, Logger: lg},
 	})

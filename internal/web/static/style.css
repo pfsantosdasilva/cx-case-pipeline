@@ -29,3 +29,7 @@ label { display: block; margin-bottom: 4px; }
   .hide-sm { display: none; }
   main { padding: 8px; }
 }
+.login { max-width: 360px; margin: 40px auto; }
+.login input { width: 100%; font: inherit; padding: 6px 8px; }
+header form { margin: 0; }
+header button { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }

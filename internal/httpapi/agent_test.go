@@ -33,7 +33,7 @@ func (f failingReader) UpdateStatus(context.Context, string, int, cases.Status, 
 func (f failingReader) AppendHistory(context.Context, cases.HistoryEntry) error { return f.err }
 
 func agentHandler(cr CaseStore) http.Handler {
-	return New(Options{Cases: cr, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+	return newAuthed(Options{Cases: cr, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
 }
 
 func seedCase(t *testing.T, repo *memory.Repo) cases.Case {
@@ -134,7 +134,7 @@ func TestAgentCase(t *testing.T) {
 
 func TestAgentCaseTimeout(t *testing.T) {
 	slow := slowReader{}
-	h := New(Options{Cases: slow, CaseTimeout: 20 * time.Millisecond, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+	h := newAuthed(Options{Cases: slow, CaseTimeout: 20 * time.Millisecond, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
 	rec := httptest.NewRecorder()
 	id := cases.DeterministicID(cases.SourceForm, "y")
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/agent/cases/"+id, nil))
