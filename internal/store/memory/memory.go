@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 )
 
@@ -16,6 +17,7 @@ type Repo struct {
 	mu      sync.Mutex
 	cases   map[string]cases.Case
 	history map[string]map[string]cases.HistoryEntry // caseID -> entryID -> entry
+	outbox  map[string]map[string]bus.Pending        // caseID -> detail type -> pending event
 }
 
 var _ cases.Repository = (*Repo)(nil)

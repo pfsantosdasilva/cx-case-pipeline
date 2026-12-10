@@ -38,6 +38,7 @@ go build -o "$tmp/localsetup" ./cmd/localsetup
 go build -o "$tmp/api" ./cmd/api
 go build -o "$tmp/worker" ./cmd/worker
 go build -o "$tmp/webhooksign" ./cmd/webhooksign
+go build -o "$tmp/buspeek" ./cmd/buspeek
 
 "$tmp/localsetup" >/dev/null
 "$tmp/api" >"$tmp/api.log" 2>&1 & pids+=($!)
@@ -85,5 +86,16 @@ code="$(curl -s -o "$tmp/resolve.json" -w '%{http_code}' -X POST -H "X-Origin-Au
 detail="$(agent_get "/v1/agent/cases/$id")" || fail "agent case API request failed after resolve"
 grep -q '"status":"resolved"' <<<"$detail" || fail "case not 'resolved' after resolve: $detail"
 grep -q '"kind":"resolved"' <<<"$detail" || fail "history has no 'resolved' entry: $detail"
+
+step "checking the events published to bus-out"
+for ev in case.classified case.resolved; do
+  seen=""
+  for _ in $(seq 10); do
+    seen="$("$tmp/buspeek" 2>/dev/null | grep "\"detail-type\":\"$ev\"" | grep -c "\"case_id\":\"$id\"" || true)"
+    [ "$seen" = 0 ] || break
+    sleep 1
+  done
+  [ "$seen" = 1 ] || fail "expected one $ev for case $id on bus-out, saw $seen"
+done
 
 result=PASS

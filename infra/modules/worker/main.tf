@@ -1,3 +1,11 @@
+variable "event_bus_name" {
+  type = string
+}
+
+variable "event_bus_arn" {
+  type = string
+}
+
 variable "function_name" {
   type = string
 }
@@ -80,8 +88,16 @@ data "aws_iam_policy_document" "worker" {
       "dynamodb:GetItem",
       "dynamodb:PutItem",
       "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
     ]
     resources = [var.table_arn]
+  }
+
+  # Announce case events on cx-bus (only this bus).
+  statement {
+    actions   = ["events:PutEvents"]
+    resources = [var.event_bus_arn]
   }
 
   # Exactly one foundation model, no wildcard resource.
@@ -115,6 +131,7 @@ resource "aws_lambda_function" "worker" {
   environment {
     variables = {
       CASES_TABLE      = var.table_name
+      EVENT_BUS_NAME   = var.event_bus_name
       SQS_QUEUE_NAME   = var.queue_name
       LLM_PROVIDER     = "bedrock"
       BEDROCK_MODEL_ID = var.bedrock_model_id

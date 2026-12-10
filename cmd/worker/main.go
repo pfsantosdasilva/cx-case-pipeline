@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/bedrock"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/tools"
@@ -74,9 +75,11 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	repo := dynamo.New(clients.DynamoDB, cfg.CasesTable)
 	h := &worker.Handler{
-		Repo:       dynamo.New(clients.DynamoDB, cfg.CasesTable),
+		Repo:       repo,
 		Classifier: clf,
+		Relay:      &bus.Relay{Outbox: repo, Publisher: awsx.NewPublisher(clients, cfg), Logger: logger},
 		Logger:     logger,
 	}
 

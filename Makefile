@@ -22,7 +22,7 @@ API_FN := cx-case-pipeline-api
 WORKER_FN := cx-case-pipeline-worker
 EVENTS_FN := cx-case-pipeline-events
 
-.PHONY: events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
+.PHONY: bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -70,6 +70,10 @@ emit-incident: ## Send a sample incident.detected to the local events queue (ID=
 emit-handoff: ## Send a sample handoff.requested to the local events queue (ID=<event id> to repeat one)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
 	set -a; . ./$$envfile; set +a; go run ./cmd/emitevent handoff.requested $(ID)
+
+bus-peek: ## Print the events published to the local bus-out queue (does not remove them)
+	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
+	set -a; . ./$$envfile; set +a; go run ./cmd/buspeek
 
 webhook-sample: ## Send a signed sample webhook to the local API (needs `make dev` running)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
