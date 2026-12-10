@@ -20,6 +20,7 @@ const when = (iso) => new Date(iso).toLocaleString();
 async function getJSON(url, headers) {
   const r = await fetch(url, { headers, credentials: 'same-origin' });
   if (r.status === 304) return { status: 304 };
+  if (r.status === 401) { location.assign('/agent/login'); throw new Error('signed out'); }
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return { status: 200, etag: r.headers.get('ETag'), data: await r.json() };
 }
@@ -146,6 +147,7 @@ function resolveForm(id) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         body: JSON.stringify({ resolution: note }),
       });
+      if (r.status === 401) { location.assign('/agent/login'); return; }
       if (!r.ok) {
         let code = 'HTTP ' + r.status;
         try { code = (await r.json()).error || code; } catch (_) { /* keep the status */ }

@@ -41,6 +41,16 @@ type Config struct {
 	// When empty, OriginAuthParam names the SSM parameter that holds it.
 	OriginAuth      string
 	OriginAuthParam string
+	// Agent login. Hash and key come from the environment or, when empty, the
+	// SSM parameters named by the *Param fields. Missing values leave the
+	// agent routes closed (see ResolveAgentSecrets).
+	AgentUsername          string
+	AgentPasswordHash      string
+	AgentPasswordHashParam string
+	SessionKey             string
+	SessionKeyParam        string
+	// AgentInsecureCookie drops the Secure cookie flag; local http only.
+	AgentInsecureCookie bool
 	// FormRateLimit submissions are allowed per visitor per FormRateWindow.
 	FormRateLimit  int
 	FormRateWindow time.Duration
@@ -89,6 +99,16 @@ func Load(getenv func(string) string) (Config, error) {
 		OriginAuthParam:    get("ORIGIN_AUTH_PARAM", ""),
 		FormRateLimit:      limit,
 		FormRateWindow:     window,
+
+		AgentUsername:          get("AGENT_USERNAME", "agent"),
+		AgentPasswordHash:      get("AGENT_PASSWORD_HASH", ""),
+		AgentPasswordHashParam: get("AGENT_PASSWORD_HASH_PARAM", ""),
+		SessionKey:             get("SESSION_KEY", ""),
+		SessionKeyParam:        get("SESSION_KEY_PARAM", ""),
+		AgentInsecureCookie:    get("AGENT_INSECURE_COOKIE", "") == "1",
+	}
+	if c.SessionKey != "" && len(c.SessionKey) < MinWebhookSecretLen {
+		errs = append(errs, fmt.Errorf("SESSION_KEY must be at least %d bytes", MinWebhookSecretLen))
 	}
 	return c, errors.Join(append(errs, c.validate(), c.validateSecret(), c.validateOrigin())...)
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/lambdahttp"
 	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/version"
 )
@@ -41,7 +42,9 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if cfg.WebhookSecret == "" || cfg.OriginAuth == "" {
+	if cfg.WebhookSecret == "" || cfg.OriginAuth == "" ||
+		(cfg.AgentPasswordHash == "" && cfg.AgentPasswordHashParam != "") ||
+		(cfg.SessionKey == "" && cfg.SessionKeyParam != "") {
 		secrets, err := awsx.NewSSMSecrets(ctx, cfg.Region)
 		if err != nil {
 			return err
@@ -49,6 +52,12 @@ func run(logger *slog.Logger) error {
 		if cfg, err = config.ResolveSecret(ctx, cfg, secrets); err != nil {
 			return err
 		}
+		if cfg, err = config.ResolveAgentSecrets(ctx, cfg, secrets); err != nil {
+			return err
+		}
+	}
+	if cfg.AgentPasswordHash == "" || cfg.SessionKey == "" {
+		logger.Warn("agent login not configured: /agent/* and /v1/agent/* answer 503")
 	}
 
 	clients, err := awsx.NewClients(ctx, cfg)
@@ -70,7 +79,14 @@ func run(logger *slog.Logger) error {
 			Limiter: dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.FormRateLimit, cfg.FormRateWindow),
 			Logger:  logger,
 		},
-		Cases:   repo,
+		Cases: repo,
+		Agent: &httpapi.AgentAuth{
+			Username:       cfg.AgentUsername,
+			PasswordHash:   cfg.AgentPasswordHash,
+			SessionKey:     []byte(cfg.SessionKey),
+			InsecureCookie: cfg.AgentInsecureCookie,
+			Limiter:        &ratelimit.Memory{Limit: 5, Window: time.Minute},
+		},
 		Relay:   &bus.Relay{Outbox: repo, Publisher: awsx.NewPublisher(clients, cfg), Logger: logger},
 		Requeue: queue,
 		Version: version.Version,

@@ -46,6 +46,22 @@ variable "origin_auth_arn" {
   type = string
 }
 
+variable "agent_password_hash_param" {
+  type = string
+}
+
+variable "agent_password_hash_arn" {
+  type = string
+}
+
+variable "session_key_param" {
+  type = string
+}
+
+variable "session_key_arn" {
+  type = string
+}
+
 # null = unset. New accounts with a quota of 10 cannot reserve; set 2-5 once the
 # quota is raised.
 variable "reserved_concurrency" {
@@ -107,7 +123,7 @@ data "aws_iam_policy_document" "api" {
 
   statement {
     actions   = ["ssm:GetParameter"]
-    resources = [var.webhook_secret_arn, var.origin_auth_arn]
+    resources = [var.webhook_secret_arn, var.origin_auth_arn, var.agent_password_hash_arn, var.session_key_arn]
   }
 }
 
@@ -139,6 +155,9 @@ resource "aws_lambda_function" "api" {
       SQS_QUEUE_NAME       = var.queue_name
       WEBHOOK_SECRET_PARAM = var.webhook_secret_param
       ORIGIN_AUTH_PARAM    = var.origin_auth_param
+
+      AGENT_PASSWORD_HASH_PARAM = var.agent_password_hash_param
+      SESSION_KEY_PARAM         = var.session_key_param
     }
   }
 

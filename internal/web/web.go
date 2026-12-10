@@ -2,6 +2,7 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"net/http"
 )
@@ -55,4 +56,26 @@ func Handler() http.Handler {
 			_, _ = w.Write(body)
 		}
 	})
+}
+
+// LoginPage writes the login form with the given status. When failed is true
+// it shows one generic error (no detail about which field was wrong).
+func LoginPage(w http.ResponseWriter, status int, failed bool) {
+	body, err := static.ReadFile("static/login.html")
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	msg := ""
+	if failed {
+		msg = `<p class="error" role="alert">Invalid username or password.</p>`
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", csp)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(bytes.Replace(body, []byte("<!--ERROR-->"), []byte(msg), 1))
 }

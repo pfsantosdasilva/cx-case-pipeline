@@ -62,3 +62,32 @@ func TestResolveSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveAgentSecrets(t *testing.T) {
+	long := strings.Repeat("s", MinWebhookSecretLen)
+	tests := []struct {
+		name     string
+		cfg      Config
+		g        *fakeGetter
+		wantHash string
+		wantKey  string
+		wantErr  bool
+	}{
+		{name: "local values untouched", cfg: Config{AgentPasswordHash: long, SessionKey: long, SessionKeyParam: "/k"}, g: &fakeGetter{}, wantHash: long, wantKey: long},
+		{name: "from ssm", cfg: Config{AgentPasswordHashParam: "/h", SessionKeyParam: "/k"}, g: &fakeGetter{val: long}, wantHash: long, wantKey: long},
+		{name: "not found stays empty", cfg: Config{AgentPasswordHashParam: "/h", SessionKeyParam: "/k"}, g: &fakeGetter{err: ErrSecretNotFound}},
+		{name: "other error", cfg: Config{AgentPasswordHashParam: "/h"}, g: &fakeGetter{err: errors.New("boom")}, wantErr: true},
+		{name: "too short", cfg: Config{SessionKeyParam: "/k"}, g: &fakeGetter{val: "short"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ResolveAgentSecrets(t.Context(), tt.cfg, tt.g)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && (got.AgentPasswordHash != tt.wantHash || got.SessionKey != tt.wantKey) {
+				t.Fatalf("got hash=%q key=%q", got.AgentPasswordHash, got.SessionKey)
+			}
+		})
+	}
+}

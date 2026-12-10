@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent login</title>
+<link rel="stylesheet" href="/agent/style.css">
+</head>
+<body>
+<header><span>Agent dashboard</span></header>
+<main>
+<form class="card login" method="post" action="/agent/login">
+<h2>Sign in</h2>
+<!--ERROR-->
+<p><label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="64"></p>
+<p><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256"></p>
+<p><button type="submit" class="primary">Sign in</button></p>
+</form>
+</main>
+</body>
+</html>
