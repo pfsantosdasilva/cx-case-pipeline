@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -10,48 +11,52 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 )
 
-// result is the outcome of store.
-type result struct {
+// Result is the outcome of Store.
+type Result struct {
 	Status    cases.Status
 	Duplicate bool
 }
 
-// store creates c idempotently (the case ID is the idempotency key) and
-// enqueues it. On failure it writes a 503 and returns ok=false. A duplicate
-// still in "received" may have lost its message earlier, so it is enqueued
-// again; the worker is idempotent.
-func store(ctx context.Context, w http.ResponseWriter, repo cases.Repository, q Enqueuer, log *slog.Logger, c cases.Case) (res result, ok bool) {
-	res.Status = c.Status
+// Store creates c idempotently (the case ID is the idempotency key) and
+// enqueues it. An error means a transient failure: the caller retries. A
+// duplicate still in "received" may have lost its message earlier, so it is
+// enqueued again; the worker is idempotent.
+func Store(ctx context.Context, repo cases.Repository, q Enqueuer, log *slog.Logger, c cases.Case) (Result, error) {
+	res := Result{Status: c.Status}
 	switch err := repo.Create(ctx, c); {
 	case err == nil:
 	case errors.Is(err, cases.ErrAlreadyExists):
 		existing, gerr := repo.Get(ctx, c.ID)
 		if gerr != nil {
-			log.Error("load duplicate case", "case_id", c.ID, "error", gerr.Error())
-			fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
-			return res, false
+			return res, fmt.Errorf("load duplicate case: %w", gerr)
 		}
-		res = result{Status: existing.Status, Duplicate: true}
+		res = Result{Status: existing.Status, Duplicate: true}
 		if existing.Status != cases.StatusReceived {
-			return res, true
+			return res, nil
 		}
 	default:
-		log.Error("create case", "case_id", c.ID, "error", err.Error())
-		fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
-		return res, false
+		return res, fmt.Errorf("create case: %w", err)
 	}
 	if err := repo.AppendHistory(ctx, receivedEntry(c)); err != nil && !errors.Is(err, cases.ErrAlreadyExists) {
-		log.Error("append received history", "case_id", c.ID, "error", err.Error())
-		fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
-		return res, false
+		return res, fmt.Errorf("append received history: %w", err)
 	}
 	if err := q.Enqueue(ctx, c.ID); err != nil {
-		log.Error("enqueue case", "case_id", c.ID, "error", err.Error())
-		fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
-		return res, false
+		return res, fmt.Errorf("enqueue case: %w", err)
 	}
 	if !res.Duplicate {
 		log.Info("case accepted", "case_id", c.ID)
+	}
+	return res, nil
+}
+
+// store runs Store for an HTTP handler: on failure it logs, writes a 503 and
+// returns ok=false.
+func store(ctx context.Context, w http.ResponseWriter, repo cases.Repository, q Enqueuer, log *slog.Logger, c cases.Case) (res Result, ok bool) {
+	res, err := Store(ctx, repo, q, log, c)
+	if err != nil {
+		log.Error("store case", "case_id", c.ID, "error", err.Error())
+		fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
+		return res, false
 	}
 	return res, true
 }

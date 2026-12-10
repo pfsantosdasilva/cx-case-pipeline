@@ -59,6 +59,86 @@ module "worker" {
   bedrock_model_id     = var.bedrock_model_id
 }
 
+# Inbound events from the CX platform: bus rule -> SQS queue (+DLQ) -> events
+# Lambda. Short DLQ retention: an event that failed three times is stale.
+module "events_queue" {
+  source                     = "./modules/queue"
+  name                       = "${var.project}-events"
+  visibility_timeout_seconds = 60 # 6x the events Lambda timeout (10 s)
+  dlq_retention_seconds      = 86400
+}
+
+module "events" {
+  source               = "./modules/events"
+  function_name        = "${var.project}-events"
+  zip_path             = "${path.root}/../dist/events.zip"
+  table_name           = module.table.name
+  table_arn            = module.table.arn
+  cases_queue_name     = module.queue.name
+  cases_queue_arn      = module.queue.arn
+  events_queue_arn     = module.events_queue.arn
+  reserved_concurrency = var.reserved_concurrency
+}
+
+# The bus is shared by the CX services: created only when this stack is told to.
+resource "aws_cloudwatch_event_bus" "cx" {
+  count = var.create_event_bus ? 1 : 0
+  name  = var.event_bus_name
+}
+
+data "aws_cloudwatch_event_bus" "cx" {
+  count = var.create_event_bus ? 0 : 1
+  name  = var.event_bus_name
+}
+
+locals {
+  event_bus_name = var.create_event_bus ? aws_cloudwatch_event_bus.cx[0].name : data.aws_cloudwatch_event_bus.cx[0].name
+}
+
+resource "aws_cloudwatch_event_rule" "inbound" {
+  name           = "${var.project}-inbound"
+  description    = "incident.detected and handoff.requested from the CX platform"
+  event_bus_name = local.event_bus_name
+
+  event_pattern = jsonencode({
+    "$or" = [
+      { source = ["cx.incident-service"], "detail-type" = ["incident.detected"] },
+      { source = ["cx.chat-handoff"], "detail-type" = ["handoff.requested"] },
+    ]
+  })
+}
+
+resource "aws_cloudwatch_event_target" "inbound" {
+  rule           = aws_cloudwatch_event_rule.inbound.name
+  event_bus_name = local.event_bus_name
+  target_id      = "events-queue"
+  arn            = module.events_queue.arn
+}
+
+# Only this rule may send to the queue.
+data "aws_iam_policy_document" "events_queue" {
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [module.events_queue.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.inbound.arn]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "events" {
+  queue_url = module.events_queue.url
+  policy    = data.aws_iam_policy_document.events_queue.json
+}
+
 module "budget" {
   source                = "./modules/budget"
   project               = var.project

@@ -15,10 +15,16 @@ type Source interface {
 	Delete(ctx context.Context, receiptHandle string) error
 }
 
+// BatchHandler processes one SQS batch (implemented by Handler and by the
+// events consumer).
+type BatchHandler interface {
+	Handle(ctx context.Context, ev events.SQSEvent) (events.SQSEventResponse, error)
+}
+
 // PollOnce receives one batch, runs h on it and deletes the messages that are
 // not in BatchItemFailures, like the Lambda SQS integration does. It returns
 // the number of messages received.
-func PollOnce(ctx context.Context, src Source, h *Handler, logger *slog.Logger, waitSeconds int32) (int, error) {
+func PollOnce(ctx context.Context, src Source, h BatchHandler, logger *slog.Logger, waitSeconds int32) (int, error) {
 	msgs, err := src.Receive(ctx, waitSeconds)
 	if err != nil || len(msgs) == 0 {
 		return 0, err
@@ -43,7 +49,7 @@ func PollOnce(ctx context.Context, src Source, h *Handler, logger *slog.Logger, 
 }
 
 // Poll calls PollOnce until ctx is cancelled, backing off briefly after errors.
-func Poll(ctx context.Context, src Source, h *Handler, logger *slog.Logger) {
+func Poll(ctx context.Context, src Source, h BatchHandler, logger *slog.Logger) {
 	for ctx.Err() == nil {
 		if _, err := PollOnce(ctx, src, h, logger, 5); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "poll failed", "error", err.Error())
