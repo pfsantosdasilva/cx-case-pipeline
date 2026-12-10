@@ -37,3 +37,14 @@ variable "domain_name" {
   type        = string
   default     = "cases.paulofsantos.com"
 }
+
+variable "create_event_bus" {
+  type        = bool
+  default     = true
+  description = "Create the shared cx-bus event bus. Set false when another CX project in the account already owns it; it is then looked up."
+}
+
+variable "event_bus_name" {
+  type    = string
+  default = "cx-bus"
+}

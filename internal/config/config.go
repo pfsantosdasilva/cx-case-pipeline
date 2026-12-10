@@ -23,7 +23,10 @@ type Config struct {
 	DynamoDBEndpoint string // empty means the real AWS endpoint
 	SQSEndpoint      string // empty means the real AWS endpoint
 	SQSQueueName     string
-	CasesTable       string
+	// EventsQueueName is the inbound event queue; only the local poller and
+	// the emit tool read it (on Lambda the event source mapping delivers).
+	EventsQueueName string
+	CasesTable      string
 	// WebhookSecret signs inbound webhooks. When empty, WebhookSecretParam
 	// names the SSM parameter that holds it (see ResolveSecret).
 	WebhookSecret      string
@@ -116,6 +119,31 @@ func LoadWorker(getenv func(string) string) (Config, error) {
 	}
 	if !modelIDRe.MatchString(c.BedrockModelID) {
 		errs = append(errs, fmt.Errorf("BEDROCK_MODEL_ID %q is invalid", c.BedrockModelID))
+	}
+	return c, errors.Join(append(errs, c.validate())...)
+}
+
+// LoadEvents reads the settings of the events consumer: region, endpoints,
+// the cases queue it feeds, the table, and the local events queue name.
+func LoadEvents(getenv func(string) string) (Config, error) {
+	get := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	c := Config{
+		HTTPAddr:         ":8080",
+		Region:           get("AWS_REGION", "us-east-1"),
+		DynamoDBEndpoint: get("DYNAMODB_ENDPOINT", ""),
+		SQSEndpoint:      get("SQS_ENDPOINT", ""),
+		SQSQueueName:     get("SQS_QUEUE_NAME", "cases"),
+		EventsQueueName:  get("EVENTS_QUEUE_NAME", "events"),
+		CasesTable:       get("CASES_TABLE", "cx-cases"),
+	}
+	var errs []error
+	if strings.ContainsAny(c.EventsQueueName, " /") {
+		errs = append(errs, fmt.Errorf("EVENTS_QUEUE_NAME %q is invalid", c.EventsQueueName))
 	}
 	return c, errors.Join(append(errs, c.validate())...)
 }

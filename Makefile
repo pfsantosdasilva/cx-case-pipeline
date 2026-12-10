@@ -1,5 +1,5 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-FUNCS := api worker
+FUNCS := api worker events
 VERSION_PKG := github.com/PaulinhoEletron/cx-case-pipeline/internal/version.Version
 
 GOBIN := $(shell go env GOPATH)/bin
@@ -20,8 +20,9 @@ WEBHOOK_SECRET_PARAM := /cx-case-pipeline/webhook-secret
 ORIGIN_SECRET_PARAM := /cx-case-pipeline/origin-auth
 API_FN := cx-case-pipeline-api
 WORKER_FN := cx-case-pipeline-worker
+EVENTS_FN := cx-case-pipeline-events
 
-.PHONY: help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
+.PHONY: events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -57,6 +58,18 @@ down: ## Stop the compose stack and remove volumes
 worker: ## Run the local queue worker against the compose stack (after `make dev` or `docker compose up`)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
 	set -a; . ./$$envfile; set +a; go run ./cmd/localsetup && go run ./cmd/worker
+
+events: ## Run the local events consumer (cx-bus events from the local events queue)
+	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
+	set -a; . ./$$envfile; set +a; go run ./cmd/localsetup && go run ./cmd/events
+
+emit-incident: ## Send a sample incident.detected to the local events queue (ID=<event id> to repeat one)
+	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
+	set -a; . ./$$envfile; set +a; go run ./cmd/emitevent incident.detected $(ID)
+
+emit-handoff: ## Send a sample handoff.requested to the local events queue (ID=<event id> to repeat one)
+	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
+	set -a; . ./$$envfile; set +a; go run ./cmd/emitevent handoff.requested $(ID)
 
 webhook-sample: ## Send a signed sample webhook to the local API (needs `make dev` running)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
@@ -156,14 +169,14 @@ origin-secret-rotate: ## Replace the origin-auth secret with a new random value 
 outputs: ## Show the Terraform outputs (none are sensitive)
 	$(TF) output
 
-kill: ## EMERGENCY: reserved concurrency 0 on both Lambdas and disable the worker queue mapping
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh kill
+kill: ## EMERGENCY: reserved concurrency 0 on all Lambdas and disable the queue mappings
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh kill
 
-revive: ## Undo `make kill`: remove the concurrency cap and re-enable the queue mapping
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh revive
+revive: ## Undo `make kill`: remove the concurrency cap and re-enable the queue mappings
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh revive
 
-kill-status: ## Show reserved concurrency of both Lambdas and the worker mapping state (read-only)
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) scripts/killswitch.sh status
+kill-status: ## Show reserved concurrency of all Lambdas and the mapping states (read-only)
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh status
 
 cost-report: ## Month-to-date cost: this project (tag) and the account total (read-only)
 	scripts/cost-report.sh

@@ -89,6 +89,22 @@ data "aws_iam_policy_document" "deploy" {
     resources = [format("${local.arn_prefix}:event-source-mapping:*", "lambda")]
   }
 
+  # The shared cx-bus bus and this project's rules on it. The plan role reads
+  # them through the ReadOnlyAccess managed policy.
+  statement {
+    sid = "EventBridge"
+    actions = [
+      "events:CreateEventBus", "events:DeleteEventBus", "events:DescribeEventBus",
+      "events:PutRule", "events:DeleteRule", "events:DescribeRule",
+      "events:PutTargets", "events:RemoveTargets", "events:ListTargetsByRule",
+      "events:TagResource", "events:UntagResource", "events:ListTagsForResource",
+    ]
+    resources = [
+      format("${local.arn_prefix}:event-bus/cx-bus", "events"),
+      format("${local.arn_prefix}:rule/cx-bus/%s", "events", local.name_pattern),
+    ]
+  }
+
   statement {
     sid = "LogGroups"
     actions = [
