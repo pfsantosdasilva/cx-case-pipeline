@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/httpapi"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
@@ -70,6 +71,8 @@ func run(logger *slog.Logger) error {
 			Logger:  logger,
 		},
 		Cases:   repo,
+		Relay:   &bus.Relay{Outbox: repo, Publisher: awsx.NewPublisher(clients, cfg), Logger: logger},
+		Requeue: queue,
 		Version: version.Version,
 		Checkers: []httpapi.Checker{
 			awsx.DynamoDBChecker{Client: clients.DynamoDB, TableName: cfg.CasesTable},

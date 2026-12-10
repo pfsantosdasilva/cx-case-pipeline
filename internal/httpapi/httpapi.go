@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/web"
 )
 
@@ -33,6 +34,15 @@ type Options struct {
 	Cases CaseStore
 	// CaseTimeout bounds each case lookup, default 3s.
 	CaseTimeout time.Duration
+	// Relay announces case.resolved on the bus; nil disables it. When the
+	// publish fails the case ID goes to Requeue so the worker flushes the outbox.
+	Relay   *bus.Relay
+	Requeue Enqueuer
+}
+
+// Enqueuer puts a case ID on the processing queue.
+type Enqueuer interface {
+	Enqueue(ctx context.Context, caseID string) error
 }
 
 type api struct {

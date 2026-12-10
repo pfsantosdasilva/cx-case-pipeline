@@ -14,6 +14,8 @@ import (
 
 var modelIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{3,200}$`)
 
+var busNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,256}$`)
+
 var tableNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,255}$`)
 
 // Config holds the runtime settings of the API.
@@ -27,6 +29,10 @@ type Config struct {
 	// the emit tool read it (on Lambda the event source mapping delivers).
 	EventsQueueName string
 	CasesTable      string
+	// EventBusName is the cx-bus event bus. BusOutQueueName is the local
+	// stand-in: used instead of the bus whenever SQSEndpoint is set.
+	EventBusName    string
+	BusOutQueueName string
 	// WebhookSecret signs inbound webhooks. When empty, WebhookSecretParam
 	// names the SSM parameter that holds it (see ResolveSecret).
 	WebhookSecret      string
@@ -74,6 +80,8 @@ func Load(getenv func(string) string) (Config, error) {
 		SQSEndpoint:      get("SQS_ENDPOINT", ""),
 		SQSQueueName:     get("SQS_QUEUE_NAME", "cases"),
 		CasesTable:       get("CASES_TABLE", "cx-cases"),
+		EventBusName:     get("EVENT_BUS_NAME", "cx-bus"),
+		BusOutQueueName:  get("BUS_OUT_QUEUE_NAME", "bus-out"),
 		WebhookSecret:    get("WEBHOOK_SECRET", ""),
 
 		WebhookSecretParam: get("WEBHOOK_SECRET_PARAM", ""),
@@ -113,6 +121,8 @@ func LoadWorker(getenv func(string) string) (Config, error) {
 		SQSEndpoint:         get("SQS_ENDPOINT", ""),
 		SQSQueueName:        get("SQS_QUEUE_NAME", "cases"),
 		CasesTable:          get("CASES_TABLE", "cx-cases"),
+		EventBusName:        get("EVENT_BUS_NAME", "cx-bus"),
+		BusOutQueueName:     get("BUS_OUT_QUEUE_NAME", "bus-out"),
 	}
 	if c.LLMProvider != "fake" && c.LLMProvider != "bedrock" {
 		errs = append(errs, fmt.Errorf("LLM_PROVIDER %q must be fake or bedrock", c.LLMProvider))
@@ -139,6 +149,8 @@ func LoadEvents(getenv func(string) string) (Config, error) {
 		SQSEndpoint:      get("SQS_ENDPOINT", ""),
 		SQSQueueName:     get("SQS_QUEUE_NAME", "cases"),
 		EventsQueueName:  get("EVENTS_QUEUE_NAME", "events"),
+		EventBusName:     get("EVENT_BUS_NAME", "cx-bus"),
+		BusOutQueueName:  get("BUS_OUT_QUEUE_NAME", "bus-out"),
 		CasesTable:       get("CASES_TABLE", "cx-cases"),
 	}
 	var errs []error
@@ -167,6 +179,12 @@ func (c Config) validate() error {
 	}
 	if strings.ContainsAny(c.SQSQueueName, " /") {
 		errs = append(errs, fmt.Errorf("SQS_QUEUE_NAME %q is invalid", c.SQSQueueName))
+	}
+	if !busNameRe.MatchString(c.EventBusName) {
+		errs = append(errs, fmt.Errorf("EVENT_BUS_NAME %q is invalid", c.EventBusName))
+	}
+	if strings.ContainsAny(c.BusOutQueueName, " /") {
+		errs = append(errs, fmt.Errorf("BUS_OUT_QUEUE_NAME %q is invalid", c.BusOutQueueName))
 	}
 	if !tableNameRe.MatchString(c.CasesTable) {
 		errs = append(errs, fmt.Errorf("CASES_TABLE %q is invalid", c.CasesTable))

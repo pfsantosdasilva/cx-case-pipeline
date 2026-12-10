@@ -9,8 +9,10 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
 )
 
@@ -18,6 +20,9 @@ import (
 type Clients struct {
 	DynamoDB *dynamodb.Client
 	SQS      *sqs.Client
+	// EventBridge is used only by the bus publisher; there is no local
+	// endpoint for it (see NewPublisher).
+	EventBridge *eventbridge.Client
 }
 
 // NewBedrock builds a Bedrock runtime client for the configured region.
@@ -46,7 +51,17 @@ func NewClients(ctx context.Context, cfg config.Config) (*Clients, error) {
 				o.BaseEndpoint = aws.String(cfg.SQSEndpoint)
 			}
 		}),
+		EventBridge: eventbridge.NewFromConfig(awsCfg),
 	}, nil
+}
+
+// NewPublisher picks the bus publisher: with a local SQS endpoint the events
+// go to the bus-out queue (ElasticMQ), otherwise to the cx-bus event bus.
+func NewPublisher(clients *Clients, cfg config.Config) bus.Publisher {
+	if cfg.SQSEndpoint != "" {
+		return &bus.LocalQueue{API: clients.SQS, QueueName: cfg.BusOutQueueName}
+	}
+	return &bus.EventBridge{API: clients.EventBridge, BusName: cfg.EventBusName}
 }
 
 // DynamoDBChecker verifies DynamoDB is reachable. With TableName set it calls

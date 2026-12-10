@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 )
 
@@ -19,6 +20,7 @@ const (
 	maxResolvedByLength = 254
 	accessEmailHeader   = "Cf-Access-Authenticated-User-Email"
 	defaultResolvedBy   = "agent"
+	announceTimeout     = 4 * time.Second
 )
 
 type resolveRequest struct {
@@ -88,6 +90,7 @@ func (a *api) resolveCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Status == cases.StatusResolved {
+		a.announceResolved(ctx, id)
 		a.writeCaseView(ctx, w, c)
 		return
 	}
@@ -108,6 +111,17 @@ func (a *api) resolveCase(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "append resolved history", id, err)
 		return
 	}
+	// Stage the event before the status change: a crash leaves it pending and a
+	// later flush publishes it once the case is resolved.
+	detail, err := bus.ResolvedDetail(id, by, resolution, now)
+	if err != nil {
+		a.internalError(w, "build case.resolved", id, err)
+		return
+	}
+	if err := a.opts.Relay.Stage(ctx, id, bus.CaseResolved, detail); err != nil && !errors.Is(err, bus.ErrInvalidEvent) {
+		a.internalError(w, "stage case.resolved", id, err)
+		return
+	}
 	updated, err := a.opts.Cases.UpdateStatus(ctx, id, c.Version, cases.StatusResolved, now)
 	if errors.Is(err, cases.ErrConflict) || errors.Is(err, cases.ErrInvalidTransition) {
 		// Another request got there first: answer with the current state.
@@ -117,6 +131,7 @@ func (a *api) resolveCase(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if cur.Status != cases.StatusResolved {
+			a.opts.Relay.Discard(ctx, id, bus.CaseResolved)
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "conflict"})
 			return
 		}
@@ -126,7 +141,34 @@ func (a *api) resolveCase(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "resolve case", id, err)
 		return
 	}
+	a.announceResolved(ctx, id)
 	a.writeCaseView(ctx, w, updated)
+}
+
+// announceResolved publishes the pending case.resolved of a resolved case. A
+// failure never fails the request (the resolution is saved and the event stays
+// in the outbox): the case ID is queued so the worker retries the publish.
+func (a *api) announceResolved(ctx context.Context, id string) {
+	if a.opts.Relay == nil {
+		return
+	}
+	// Own deadlines: the request context may be nearly spent after the writes.
+	base := context.WithoutCancel(ctx)
+	fctx, cancel := context.WithTimeout(base, announceTimeout)
+	defer cancel()
+	err := a.opts.Relay.Flush(fctx, id, cases.StatusResolved)
+	if err == nil {
+		return
+	}
+	a.opts.Logger.WarnContext(base, "case.resolved not published, queueing a retry", "case_id", id, "error", err.Error())
+	if a.opts.Requeue == nil {
+		return
+	}
+	qctx, qcancel := context.WithTimeout(base, 2*time.Second)
+	defer qcancel()
+	if qerr := a.opts.Requeue.Enqueue(qctx, id); qerr != nil {
+		a.opts.Logger.ErrorContext(base, "could not queue the outbox retry; event stays pending", "case_id", id, "error", qerr.Error())
+	}
 }
 
 // actorName makes a history actor suffix from resolved_by (max 64 chars).

@@ -12,6 +12,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/rules"
@@ -41,6 +42,8 @@ type Handler struct {
 	// leaving it in `received` once the message reaches the DLQ.
 	MaxReceiveCount int // defaults to DefaultMaxReceiveCount
 	Logger          *slog.Logger
+	// Relay announces case.classified on the bus (outbox + publish). Nil disables it.
+	Relay *bus.Relay
 	// DeadlineMargin is kept free before the invocation deadline; a message is
 	// not started when less than Timeout+DeadlineMargin remains. Defaults to
 	// DefaultDeadlineMargin.
@@ -138,7 +141,8 @@ func (h *Handler) processMessage(ctx context.Context, logger *slog.Logger, m eve
 	}
 	if c.Status != cases.StatusReceived {
 		logger.InfoContext(ctx, "case already processed, skipping", "status", string(c.Status))
-		return nil
+		// An earlier delivery (or the resolve API) may have left an event unpublished.
+		return h.flush(ctx, c.ID, c.Status)
 	}
 
 	timeout, ok := h.callTimeout(ctx)
@@ -227,6 +231,19 @@ func resultFromEntry(e cases.HistoryEntry) (classify.Result, error) {
 // the case to the matching status.
 func (h *Handler) applyRules(ctx context.Context, logger *slog.Logger, c cases.Case, res classify.Result) error {
 	d := rules.Decide(res)
+	// Stage the event before the status change: a crash leaves it pending, and
+	// the redelivered message publishes it (same event_id, never re-classified).
+	detail, err := bus.ClassifiedDetail(c.ID, string(res.Category), string(res.Urgency), res.Confidence, string(d.Action), h.now())
+	if err != nil {
+		return fmt.Errorf("build case.classified: %w", err)
+	}
+	if err := h.Relay.Stage(ctx, c.ID, bus.CaseClassified, detail); err != nil {
+		// A contract violation is a bug and retrying cannot fix it: log (done by
+		// Stage) and carry on without the event. Store errors are retried.
+		if !errors.Is(err, bus.ErrInvalidEvent) {
+			return err
+		}
+	}
 	data := map[string]string{
 		"rule":          d.Rule,
 		"action":        string(d.Action),
@@ -240,11 +257,22 @@ func (h *Handler) applyRules(ctx context.Context, logger *slog.Logger, c cases.C
 	if d.Template != "" {
 		data["template"] = d.Template
 	}
-	_, _, err := h.finish(ctx, logger, c, cases.StatusClassified, cases.KindRuleApplied, cases.ActorRules, data,
+	_, _, err = h.finish(ctx, logger, c, cases.StatusClassified, cases.KindRuleApplied, cases.ActorRules, data,
 		func(version int) (cases.Case, error) {
 			return h.Repo.UpdateStatus(ctx, c.ID, version, d.Status(), h.now())
 		})
-	return err
+	if err != nil {
+		return err
+	}
+	return h.flush(ctx, c.ID, d.Status())
+}
+
+// flush publishes the pending events of a case; an error makes SQS redeliver.
+func (h *Handler) flush(ctx context.Context, caseID string, status cases.Status) error {
+	if err := h.Relay.Flush(ctx, caseID, status); err != nil {
+		return fmt.Errorf("flush outbox: %w", err)
+	}
+	return nil
 }
 
 func (h *Handler) lastAttempt(m events.SQSMessage) bool {

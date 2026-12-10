@@ -1,7 +1,8 @@
 // Package dynamo is the DynamoDB adapter for cases.Repository (single table).
 //
 // Keys: PK = "CASE#<id>"; SK = "META" for the case, "HIST#<entryID>" for
-// history. Every item carries expires_at (epoch seconds) for TTL.
+// history, "OUTBOX#<detail-type>" for events waiting to be published.
+// Every item carries expires_at (epoch seconds) for TTL.
 package dynamo
 
 import (
@@ -28,6 +29,7 @@ type API interface {
 	GetItem(ctx context.Context, in *dynamodb.GetItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error)
 	PutItem(ctx context.Context, in *dynamodb.PutItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
+	DeleteItem(ctx context.Context, in *dynamodb.DeleteItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error)
 	Scan(ctx context.Context, in *dynamodb.ScanInput, opts ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error)
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }

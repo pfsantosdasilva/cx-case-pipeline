@@ -33,6 +33,8 @@ module "queue" {
 
 module "api" {
   source               = "./modules/api"
+  event_bus_name       = local.event_bus_name
+  event_bus_arn        = local.event_bus_arn
   function_name        = "${var.project}-api"
   zip_path             = "${path.root}/../dist/api.zip"
   table_name           = module.table.name
@@ -48,6 +50,8 @@ module "api" {
 
 module "worker" {
   source               = "./modules/worker"
+  event_bus_name       = local.event_bus_name
+  event_bus_arn        = local.event_bus_arn
   function_name        = "${var.project}-worker"
   zip_path             = "${path.root}/../dist/worker.zip"
   table_name           = module.table.name
@@ -93,6 +97,7 @@ data "aws_cloudwatch_event_bus" "cx" {
 
 locals {
   event_bus_name = var.create_event_bus ? aws_cloudwatch_event_bus.cx[0].name : data.aws_cloudwatch_event_bus.cx[0].name
+  event_bus_arn  = var.create_event_bus ? aws_cloudwatch_event_bus.cx[0].arn : data.aws_cloudwatch_event_bus.cx[0].arn
 }
 
 resource "aws_cloudwatch_event_rule" "inbound" {
