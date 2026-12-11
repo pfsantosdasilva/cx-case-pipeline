@@ -87,11 +87,18 @@ func (a *api) require(page bool, next http.Handler) http.Handler {
 	})
 }
 
-// sameOrigin is the CSRF check for state-changing requests: when the browser
-// sends an Origin header its host must be ours. SameSite=Strict covers the rest.
+// sameOrigin is the CSRF check for state-changing requests. Browsers that send
+// Sec-Fetch-Site are trusted on it alone: our pages use Referrer-Policy
+// no-referrer, under which a same-origin form POST carries "Origin: null", so
+// the Origin header cannot tell our own login form from a forged one. Other
+// clients fall back to the Origin host check. SameSite=Strict covers the rest.
 func sameOrigin(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		// same-site is another subdomain of the same domain: not us.
+		return site == "same-origin" || site == "none"
 	}
 	o := r.Header.Get("Origin")
 	if o == "" {
