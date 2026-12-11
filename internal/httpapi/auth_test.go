@@ -170,6 +170,12 @@ func TestLogin(t *testing.T) {
 		{"empty", "", "", nil, http.StatusUnauthorized, false},
 		{"cross origin", "agent", testPassword, map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden, false},
 		{"origin null", "agent", testPassword, map[string]string{"Origin": "null"}, http.StatusForbidden, false},
+		// A browser's own form POST under Referrer-Policy no-referrer.
+		{"browser same origin, origin null", "agent", testPassword, map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}, http.StatusSeeOther, true},
+		{"browser typed", "agent", testPassword, map[string]string{"Sec-Fetch-Site": "none"}, http.StatusSeeOther, true},
+		{"browser cross site", "agent", testPassword, map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden, false},
+		{"browser same site", "agent", testPassword, map[string]string{"Origin": "https://other.example.com", "Sec-Fetch-Site": "same-site"}, http.StatusForbidden, false},
+		{"fetch site wins over matching origin", "agent", testPassword, map[string]string{"Origin": "http://example.com", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
