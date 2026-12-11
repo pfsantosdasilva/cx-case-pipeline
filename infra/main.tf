@@ -166,6 +166,15 @@ resource "aws_sqs_queue_policy" "events" {
   policy    = data.aws_iam_policy_document.events_queue.json
 }
 
+# Email alerts: a dead-letter queue has messages, or the sweeper keeps failing.
+module "alarms" {
+  source                = "./modules/alarms"
+  project               = var.project
+  alert_email           = var.alert_email
+  dlq_names             = [module.queue.dlq_name, module.events_queue.dlq_name]
+  sweeper_function_name = module.sweeper.function_name
+}
+
 module "budget" {
   source                = "./modules/budget"
   project               = var.project
