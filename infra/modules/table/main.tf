@@ -2,7 +2,7 @@ variable "name" {
   type = string
 }
 
-# Same key schema as internal/store/dynamo/table.go. Encrypted at rest with the
+# Same key schema and GSI1 as internal/store/dynamo/table.go. Encrypted at rest with the
 # AWS-owned key (default, free). No point-in-time recovery.
 resource "aws_dynamodb_table" "this" {
   name         = var.name
@@ -18,6 +18,24 @@ resource "aws_dynamodb_table" "this" {
   attribute {
     name = "SK"
     type = "S"
+  }
+
+  attribute {
+    name = "GSI1PK"
+    type = "S"
+  }
+
+  attribute {
+    name = "GSI1SK"
+    type = "S"
+  }
+
+  # Sparse generic index: only items with both GSI1 keys appear (cases by status).
+  global_secondary_index {
+    name            = "GSI1"
+    hash_key        = "GSI1PK"
+    range_key       = "GSI1SK"
+    projection_type = "ALL"
   }
 
   ttl {

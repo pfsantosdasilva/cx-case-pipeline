@@ -131,11 +131,11 @@ func (c Case) Validate() error {
 	return errors.Join(errs...)
 }
 
-// SortNewestFirst orders cs by UpdatedAt descending, then ID descending.
+// SortNewestFirst orders cs by CreatedAt descending, then ID descending.
 func SortNewestFirst(cs []Case) {
 	sort.Slice(cs, func(i, j int) bool {
-		if !cs[i].UpdatedAt.Equal(cs[j].UpdatedAt) {
-			return cs[i].UpdatedAt.After(cs[j].UpdatedAt)
+		if !cs[i].CreatedAt.Equal(cs[j].CreatedAt) {
+			return cs[i].CreatedAt.After(cs[j].CreatedAt)
 		}
 		return cs[i].ID > cs[j].ID
 	})

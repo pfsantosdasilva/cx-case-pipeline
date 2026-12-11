@@ -30,7 +30,6 @@ type API interface {
 	PutItem(ctx context.Context, in *dynamodb.PutItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error)
 	DeleteItem(ctx context.Context, in *dynamodb.DeleteItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error)
-	Scan(ctx context.Context, in *dynamodb.ScanInput, opts ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error)
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }
 
@@ -60,6 +59,9 @@ type caseItem struct {
 	UpdatedAt     time.Time `dynamodbav:"updated_at"`
 	Version       int       `dynamodbav:"version"`
 	ExpiresAt     int64     `dynamodbav:"expires_at"`
+	// Sparse GSI1 keys: only items that carry both appear in the index.
+	GSI1PK string `dynamodbav:"GSI1PK,omitempty"`
+	GSI1SK string `dynamodbav:"GSI1SK,omitempty"`
 }
 
 type histItem struct {
@@ -75,6 +77,16 @@ type histItem struct {
 }
 
 func pk(id string) string { return "CASE#" + id }
+
+// GSI1 is the generic sparse index (GSI1PK hash, GSI1SK range). Case META
+// items use it for "cases by status, newest first".
+const gsi1 = "GSI1"
+
+func statusGSI1PK(s cases.Status) string { return "STATUS#" + string(s) }
+
+func gsi1SK(createdAt time.Time, id string) string {
+	return createdAt.UTC().Format(time.RFC3339Nano) + "#" + id
+}
 
 func (it caseItem) toCase() cases.Case {
 	created := it.CreatedAt.UTC()
@@ -109,6 +121,7 @@ func (r *Repo) Create(ctx context.Context, c cases.Case) error {
 		CustomerEmail: c.CustomerEmail, ExternalRef: c.ExternalRef, Status: string(c.Status),
 		Category: c.Category, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(),
 		Version: c.Version, ExpiresAt: c.CreatedAt.Add(cases.TTL).Unix(),
+		GSI1PK: statusGSI1PK(c.Status), GSI1SK: gsi1SK(c.CreatedAt, c.ID),
 	})
 	if err != nil {
 		return fmt.Errorf("marshal case: %w", err)
@@ -174,13 +187,15 @@ func (r *Repo) update(ctx context.Context, id string, expectedVersion int, to ca
 	if !cases.CanTransition(cur.Status, to) {
 		return cases.Case{}, cases.ErrInvalidTransition
 	}
-	expr := "SET #s = :to, updated_at = :at, #v = :next"
+	expr := "SET #s = :to, updated_at = :at, #v = :next, GSI1PK = :gsi1pk, GSI1SK = :gsi1sk"
 	values := map[string]types.AttributeValue{
 		":expected": &types.AttributeValueMemberN{Value: fmt.Sprint(expectedVersion)},
 		":next":     &types.AttributeValueMemberN{Value: fmt.Sprint(expectedVersion + 1)},
 		":from":     &types.AttributeValueMemberS{Value: string(cur.Status)},
 		":to":       &types.AttributeValueMemberS{Value: string(to)},
 		":at":       &types.AttributeValueMemberS{Value: at.UTC().Format(time.RFC3339Nano)},
+		":gsi1pk":   &types.AttributeValueMemberS{Value: statusGSI1PK(to)},
+		":gsi1sk":   &types.AttributeValueMemberS{Value: gsi1SK(cur.CreatedAt, id)},
 	}
 	if category != nil {
 		expr += ", category = :cat"
@@ -255,32 +270,48 @@ func (r *Repo) ListHistory(ctx context.Context, caseID string) ([]cases.HistoryE
 	return out, nil
 }
 
-// maxScanPages bounds the work of one List call.
-const maxScanPages = 5
-
-// List implements cases.Repository. It scans the table (a few pages at most)
-// and sorts in Go: fine while items expire after 24 h; a status GSI replaces
-// this if volume grows.
+// List implements cases.Repository. It queries GSI1 (newest first by creation
+// time): one query for a status, or one per known status merged for nil.
 func (r *Repo) List(ctx context.Context, status *cases.Status, limit int) ([]cases.Case, error) {
-	filter := "SK = :meta"
-	names := map[string]string(nil)
-	values := map[string]types.AttributeValue{":meta": &types.AttributeValueMemberS{Value: skMeta}}
-	if status != nil {
-		filter += " AND #s = :status"
-		names = map[string]string{"#s": "status"}
-		values[":status"] = &types.AttributeValueMemberS{Value: string(*status)}
+	if limit <= 0 {
+		return []cases.Case{}, nil
 	}
-	pager := dynamodb.NewScanPaginator(r.api, &dynamodb.ScanInput{
-		TableName:                 aws.String(r.table),
-		FilterExpression:          aws.String(filter),
-		ExpressionAttributeNames:  names,
-		ExpressionAttributeValues: values,
-	})
+	statuses := cases.AllStatuses()
+	if status != nil {
+		statuses = []cases.Status{*status}
+	}
 	out := []cases.Case{}
-	for page := 0; pager.HasMorePages() && page < maxScanPages && len(out) < limit; page++ {
+	for _, st := range statuses {
+		got, err := r.queryStatus(ctx, st, limit)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got...)
+	}
+	cases.SortNewestFirst(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// queryStatus returns up to limit cases in one status, newest first.
+func (r *Repo) queryStatus(ctx context.Context, st cases.Status, limit int) ([]cases.Case, error) {
+	pager := dynamodb.NewQueryPaginator(r.api, &dynamodb.QueryInput{
+		TableName:              aws.String(r.table),
+		IndexName:              aws.String(gsi1),
+		KeyConditionExpression: aws.String("GSI1PK = :pk"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":pk": &types.AttributeValueMemberS{Value: statusGSI1PK(st)},
+		},
+		ScanIndexForward: aws.Bool(false),
+		Limit:            aws.Int32(int32(limit)), //nolint:gosec // limit is small and capped by the API
+	}, func(o *dynamodb.QueryPaginatorOptions) { o.Limit = int32(limit) }) //nolint:gosec
+	out := []cases.Case{}
+	for pager.HasMorePages() && len(out) < limit {
 		res, err := pager.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("dynamodb scan cases: %w", err)
+			return nil, fmt.Errorf("dynamodb query cases by status: %w", err)
 		}
 		var items []caseItem
 		if err := attributevalue.UnmarshalListOfMaps(res.Items, &items); err != nil {
@@ -289,10 +320,6 @@ func (r *Repo) List(ctx context.Context, status *cases.Status, limit int) ([]cas
 		for _, it := range items {
 			out = append(out, it.toCase())
 		}
-	}
-	cases.SortNewestFirst(out)
-	if limit >= 0 && len(out) > limit {
-		out = out[:limit]
 	}
 	return out, nil
 }

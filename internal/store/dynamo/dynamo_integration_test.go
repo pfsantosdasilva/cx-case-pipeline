@@ -80,3 +80,28 @@ func TestExpiresAtStored(t *testing.T) {
 		t.Fatalf("expires_at = %s, want %d", n.Value, want)
 	}
 }
+
+func TestEnsureTableAddsGSIToExistingTable(t *testing.T) {
+	db := client(t)
+	ctx := context.Background()
+	name := fmt.Sprintf("test-legacy-%d", time.Now().UnixNano())
+	legacy := CreateTableInput(name)
+	legacy.GlobalSecondaryIndexes = nil
+	legacy.AttributeDefinitions = legacy.AttributeDefinitions[:2]
+	if _, err := db.CreateTable(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(name)})
+	})
+	if err := EnsureTable(ctx, db, name); err != nil {
+		t.Fatal(err)
+	}
+	desc, err := db.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(desc.Table.GlobalSecondaryIndexes) != 1 || aws.ToString(desc.Table.GlobalSecondaryIndexes[0].IndexName) != "GSI1" {
+		t.Fatalf("indexes = %+v", desc.Table.GlobalSecondaryIndexes)
+	}
+}
