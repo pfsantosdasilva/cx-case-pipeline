@@ -189,6 +189,32 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
+    sid = "CloudWatchAlarms"
+    actions = [
+      "cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource", "cloudwatch:UntagResource",
+    ]
+    resources = [format("${local.arn_prefix}:alarm:%s", "cloudwatch", local.name_pattern)]
+  }
+
+  # DescribeAlarms does not support resource-level permissions.
+  statement {
+    sid       = "CloudWatchAlarmsDescribe"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "SnsAlertTopic"
+    actions = [
+      "sns:CreateTopic", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:SetTopicAttributes",
+      "sns:Subscribe", "sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes",
+      "sns:ListSubscriptionsByTopic", "sns:TagResource", "sns:UntagResource", "sns:ListTagsForResource",
+    ]
+    resources = [format("${local.arn_prefix}:%s", "sns", local.name_pattern)]
+  }
+
+  statement {
     sid = "Budgets"
     actions = [
       "budgets:ViewBudget", "budgets:ModifyBudget", "budgets:ListTagsForResource",

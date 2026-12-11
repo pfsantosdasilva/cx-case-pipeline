@@ -86,6 +86,7 @@ At demo traffic (a few hundred cases a month) these services stay at or near the
 model quotas cap the Bedrock spend whatever the traffic. Cloudflare is used on the existing domain.
 
 - Budget alerts: a project budget of US$ 1 (actual and forecast) and account budgets, sent by email.
+- Operational alerts by email (SNS + CloudWatch alarms, free tier): a dead-letter queue has messages, or the outbox sweeper fails two runs in a row. Confirm the subscription email once after the first deploy.
 - `make cost-report` shows month-to-date cost for the `project` tag and for the account.
 - `make kill` stops the API and the worker immediately; `make revive` restores them.
 
