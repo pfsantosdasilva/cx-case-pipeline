@@ -94,6 +94,18 @@ module "events" {
   reserved_concurrency = var.reserved_concurrency
 }
 
+# Re-publishes case events stuck in the outbox (scheduled every 15 minutes).
+module "sweeper" {
+  source               = "./modules/sweeper"
+  function_name        = "${var.project}-sweeper"
+  zip_path             = "${path.root}/../dist/sweeper.zip"
+  table_name           = module.table.name
+  table_arn            = module.table.arn
+  event_bus_name       = local.event_bus_name
+  event_bus_arn        = local.event_bus_arn
+  reserved_concurrency = var.reserved_concurrency
+}
+
 # The bus is shared by the CX services: created only when this stack is told to.
 resource "aws_cloudwatch_event_bus" "cx" {
   count = var.create_event_bus ? 1 : 0

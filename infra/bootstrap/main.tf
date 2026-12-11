@@ -102,6 +102,8 @@ data "aws_iam_policy_document" "deploy" {
     resources = [
       format("${local.arn_prefix}:event-bus/cx-bus", "events"),
       format("${local.arn_prefix}:rule/cx-bus/%s", "events", local.name_pattern),
+      # Schedule rules of this project live on the default bus (rule/<name>).
+      format("${local.arn_prefix}:rule/%s", "events", local.name_pattern),
     ]
   }
 

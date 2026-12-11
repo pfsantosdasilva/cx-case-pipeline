@@ -6,6 +6,7 @@ set -euo pipefail
 API_FN="${API_FN:-cx-case-pipeline-api}"
 WORKER_FN="${WORKER_FN:-cx-case-pipeline-worker}"
 EVENTS_FN="${EVENTS_FN:-cx-case-pipeline-events}"
+SWEEPER_FN="${SWEEPER_FN:-cx-case-pipeline-sweeper}"
 
 # Event source mappings of the queue consumers (worker and events).
 esm_uuids() {
@@ -22,7 +23,7 @@ kill_all() {
     aws lambda update-event-source-mapping --uuid "$uuid" --no-enabled >/dev/null
     echo "disabled event source mapping $uuid"
   done
-  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN"; do
+  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN" "$SWEEPER_FN"; do
     aws lambda put-function-concurrency --function-name "$fn" --reserved-concurrent-executions 0 >/dev/null
     echo "set reserved concurrency of $fn to 0"
   done
@@ -32,7 +33,7 @@ kill_all() {
 revive_all() {
   local fn uuid
   # Terraform default for reserved_concurrency is null (unreserved), so deleting restores it.
-  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN"; do
+  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN" "$SWEEPER_FN"; do
     aws lambda delete-function-concurrency --function-name "$fn"
     echo "removed reserved concurrency of $fn"
   done
@@ -45,7 +46,7 @@ revive_all() {
 
 status() {
   local fn c uuid state
-  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN"; do
+  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN" "$SWEEPER_FN"; do
     c="$(aws lambda get-function-concurrency --function-name "$fn" --query ReservedConcurrentExecutions --output text)"
     case "$c" in None | "") c="unreserved" ;; esac
     echo "$fn reserved concurrency: $c"
