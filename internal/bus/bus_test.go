@@ -173,3 +173,92 @@ func TestNewEnvelope(t *testing.T) {
 		t.Fatalf("envelope = %s", b)
 	}
 }
+
+// flakyPublisher fails for one case only.
+type flakyPublisher struct {
+	bustest.Publisher
+	failCase string
+}
+
+func (f *flakyPublisher) Publish(ctx context.Context, dt string, d []byte) error {
+	var m struct {
+		CaseID string `json:"case_id"`
+	}
+	_ = json.Unmarshal(d, &m)
+	if m.CaseID == f.failCase {
+		return errors.New("bus unavailable")
+	}
+	return f.Publisher.Publish(ctx, dt, d)
+}
+
+func TestSweep(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	stage := func(r *bus.Relay, at time.Time, id string) {
+		t.Helper()
+		r.Now = func() time.Time { return at }
+		d, _ := bus.ClassifiedDetail(id, "billing", "low", 0.9, "human", at)
+		if err := r.Stage(ctx, id, bus.CaseClassified, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("one failing item does not stop the others", func(t *testing.T) {
+		repo, pub := memory.New(), &flakyPublisher{failCase: "C2"}
+		r := &bus.Relay{Outbox: repo, Publisher: pub}
+		stage(r, now.Add(-10*time.Minute), "C1")
+		stage(r, now.Add(-9*time.Minute), "C2")
+		stage(r, now.Add(-8*time.Minute), "C3")
+		stage(r, now.Add(-30*time.Second), "C4") // too fresh
+		n, err := r.Sweep(ctx, now.Add(-2*time.Minute), 100, nil)
+		if n != 2 || err == nil {
+			t.Fatalf("n = %d, err = %v", n, err)
+		}
+		if pub.Count(bus.CaseClassified) != 2 {
+			t.Fatalf("published %d", pub.Count(bus.CaseClassified))
+		}
+		left, _ := repo.ListStaleOutbox(ctx, now.Add(time.Hour), 100)
+		if len(left) != 2 || left[0].CaseID != "C2" || left[1].CaseID != "C4" {
+			t.Fatalf("left = %v", left)
+		}
+	})
+
+	t.Run("limit bounds a run, oldest first", func(t *testing.T) {
+		repo, pub := memory.New(), &bustest.Publisher{}
+		r := &bus.Relay{Outbox: repo, Publisher: pub}
+		stage(r, now.Add(-5*time.Minute), "C1")
+		stage(r, now.Add(-10*time.Minute), "C2")
+		n, err := r.Sweep(ctx, now, 1, nil)
+		if n != 1 || err != nil {
+			t.Fatalf("n = %d, err = %v", n, err)
+		}
+		left, _ := repo.ListStaleOutbox(ctx, now, 10)
+		if len(left) != 1 || left[0].CaseID != "C1" {
+			t.Fatalf("left = %v", left)
+		}
+	})
+
+	t.Run("resolved is held back until the case is resolved", func(t *testing.T) {
+		repo, pub := memory.New(), &bustest.Publisher{}
+		r := &bus.Relay{Outbox: repo, Publisher: pub, Now: func() time.Time { return now.Add(-time.Hour) }}
+		d, _ := bus.ResolvedDetail("C1", "agent", "done", at)
+		if err := r.Stage(ctx, "C1", bus.CaseResolved, d); err != nil {
+			t.Fatal(err)
+		}
+		open := func(context.Context, string) (cases.Status, error) { return cases.StatusHumanQueue, nil }
+		if n, err := r.Sweep(ctx, now, 10, open); n != 0 || err != nil {
+			t.Fatalf("n = %d, err = %v", n, err)
+		}
+		done := func(context.Context, string) (cases.Status, error) { return cases.StatusResolved, nil }
+		if n, err := r.Sweep(ctx, now, 10, done); n != 1 || err != nil {
+			t.Fatalf("n = %d, err = %v", n, err)
+		}
+	})
+}
+
+func TestNilRelaySweepIsNoop(t *testing.T) {
+	var r *bus.Relay
+	if n, err := r.Sweep(context.Background(), time.Now(), 1, nil); n != 0 || err != nil {
+		t.Fatal(n, err)
+	}
+}

@@ -45,6 +45,9 @@ type Pending struct {
 	CaseID     string
 	DetailType string
 	Detail     []byte
+	// StagedAt is when the item was staged (set by Relay.Stage; the store
+	// fills it in when zero). ListStaleOutbox returns it.
+	StagedAt time.Time
 }
 
 // Outbox stores pending events next to the case.
@@ -54,6 +57,9 @@ type Outbox interface {
 	PutOutbox(ctx context.Context, p Pending, expiresAt time.Time) error
 	ListOutbox(ctx context.Context, caseID string) ([]Pending, error)
 	DeleteOutbox(ctx context.Context, caseID, detailType string) error
+	// ListStaleOutbox returns items staged before olderThan across all cases,
+	// oldest first, at most limit.
+	ListStaleOutbox(ctx context.Context, olderThan time.Time, limit int) ([]Pending, error)
 }
 
 // EventID is stable for a case and detail type, so every attempt to announce
@@ -118,7 +124,8 @@ func (r *Relay) Stage(ctx context.Context, caseID, detailType string, detail []b
 	if r.Now != nil {
 		now = r.Now
 	}
-	if err := r.Outbox.PutOutbox(ctx, Pending{CaseID: caseID, DetailType: detailType, Detail: detail}, now().Add(cases.TTL)); err != nil {
+	staged := now()
+	if err := r.Outbox.PutOutbox(ctx, Pending{CaseID: caseID, DetailType: detailType, Detail: detail, StagedAt: staged}, staged.Add(cases.TTL)); err != nil {
 		return fmt.Errorf("stage %s: %w", detailType, err)
 	}
 	return nil
@@ -140,26 +147,80 @@ func (r *Relay) Flush(ctx context.Context, caseID string, status cases.Status) e
 		if it.DetailType == CaseResolved && status != cases.StatusResolved {
 			continue
 		}
-		if err := contracts.Validate(it.DetailType, it.Detail); err != nil {
-			r.log().ErrorContext(ctx, "pending event does not match its contract, skipped", "case_id", caseID, "detail_type", it.DetailType, "error", err.Error())
-			continue
+		if err := r.publish(ctx, it); err != nil {
+			return err
 		}
-		timeout := r.Timeout
-		if timeout <= 0 {
-			timeout = DefaultTimeout
-		}
-		pctx, cancel := context.WithTimeout(ctx, timeout)
-		err := r.Publisher.Publish(pctx, it.DetailType, it.Detail)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("publish %s: %w", it.DetailType, err)
-		}
-		if err := r.Outbox.DeleteOutbox(ctx, caseID, it.DetailType); err != nil {
-			return fmt.Errorf("delete outbox %s: %w", it.DetailType, err)
-		}
-		r.log().InfoContext(ctx, "event published", "case_id", caseID, "detail_type", it.DetailType)
 	}
 	return nil
+}
+
+// publish validates, publishes and deletes one outbox item. A contract
+// violation is logged and skipped (nil), like in Flush.
+func (r *Relay) publish(ctx context.Context, it Pending) error {
+	if err := contracts.Validate(it.DetailType, it.Detail); err != nil {
+		r.log().ErrorContext(ctx, "pending event does not match its contract, skipped", "case_id", it.CaseID, "detail_type", it.DetailType, "error", err.Error())
+		return nil
+	}
+	timeout := r.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	err := r.Publisher.Publish(pctx, it.DetailType, it.Detail)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("publish %s: %w", it.DetailType, err)
+	}
+	if err := r.Outbox.DeleteOutbox(ctx, it.CaseID, it.DetailType); err != nil {
+		return fmt.Errorf("delete outbox %s: %w", it.DetailType, err)
+	}
+	r.log().InfoContext(ctx, "event published", "case_id", it.CaseID, "detail_type", it.DetailType)
+	return nil
+}
+
+// StatusLookup returns a case's current status.
+type StatusLookup func(ctx context.Context, caseID string) (cases.Status, error)
+
+// Sweep re-publishes outbox items staged before olderThan (at most limit),
+// for events whose case was never flushed again. A staged case.resolved is
+// held back until status(caseID) says the case is resolved (status may be nil
+// to skip that check). One failing item does not stop the others. It returns
+// the number published and the joined errors; failures are logged without
+// bodies. event_ids are deterministic, so republishing is idempotent.
+func (r *Relay) Sweep(ctx context.Context, olderThan time.Time, limit int, status StatusLookup) (int, error) {
+	if r == nil {
+		return 0, nil
+	}
+	items, err := r.Outbox.ListStaleOutbox(ctx, olderThan, limit)
+	if err != nil {
+		return 0, fmt.Errorf("list stale outbox: %w", err)
+	}
+	var errs []error
+	n := 0
+	for _, it := range items {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
+		if it.DetailType == CaseResolved && status != nil {
+			st, err := status(ctx, it.CaseID)
+			if err != nil {
+				r.log().WarnContext(ctx, "sweep: case status lookup failed", "case_id", it.CaseID, "detail_type", it.DetailType, "error", err.Error())
+				errs = append(errs, fmt.Errorf("status of %s: %w", it.CaseID, err))
+				continue
+			}
+			if st != cases.StatusResolved {
+				continue
+			}
+		}
+		if err := r.publish(ctx, it); err != nil {
+			r.log().WarnContext(ctx, "sweep: event not published, left pending", "case_id", it.CaseID, "detail_type", it.DetailType, "error", err.Error())
+			errs = append(errs, fmt.Errorf("%s %s: %w", it.CaseID, it.DetailType, err))
+			continue
+		}
+		n++
+	}
+	return n, errors.Join(errs...)
 }
 
 // Discard drops a staged event, e.g. when the state change it announced did

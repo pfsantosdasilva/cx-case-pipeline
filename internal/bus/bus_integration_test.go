@@ -14,6 +14,7 @@ import (
 
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus/bustest"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
 )
@@ -80,5 +81,67 @@ func TestOutboxAndLocalPublisherAgainstComposeStack(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("envelope not found in bus-out")
+	}
+}
+
+// Requires `docker compose up -d --wait`.
+func TestSweepStaleOutboxAgainstComposeStack(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "local")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "local")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cfg := config.Config{Region: "us-east-1", DynamoDBEndpoint: "http://localhost:8000", SQSEndpoint: "http://localhost:9324"}
+	cl, err := awsx.NewClients(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := fmt.Sprintf("sweep-test-%d", time.Now().UnixNano())
+	if err := dynamo.EnsureTable(ctx, cl.DynamoDB, table); err != nil {
+		t.Fatal(err)
+	}
+	repo := dynamo.New(cl.DynamoDB, table)
+	now := time.Now()
+	pub := &bustest.Publisher{Fail: true}
+	relay := &bus.Relay{Outbox: repo, Publisher: pub}
+
+	old, fresh := "CASE-OLD", "CASE-FRESH"
+	for id, at := range map[string]time.Time{old: now.Add(-10 * time.Minute), fresh: now} {
+		relay.Now = func() time.Time { return at }
+		d, _ := bus.ClassifiedDetail(id, "billing", "low", 0.9, "human", at)
+		if err := relay.Stage(ctx, id, bus.CaseClassified, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cutoff := now.Add(-2 * time.Minute)
+	stale, err := repo.ListStaleOutbox(ctx, cutoff, 100)
+	if err != nil || len(stale) != 1 || stale[0].CaseID != old {
+		t.Fatalf("stale = %v, err = %v", stale, err)
+	}
+	if got, _ := repo.ListStaleOutbox(ctx, now.Add(-time.Hour), 100); len(got) != 0 {
+		t.Fatalf("nothing is older than an hour, got %v", got)
+	}
+
+	// The bus is down: the item stays.
+	if n, err := relay.Sweep(ctx, cutoff, 100, nil); n != 0 || err == nil {
+		t.Fatalf("n = %d, err = %v", n, err)
+	}
+	if stale, _ = repo.ListStaleOutbox(ctx, cutoff, 100); len(stale) != 1 {
+		t.Fatalf("item lost: %v", stale)
+	}
+
+	// The bus is back: it is published once and removed; the fresh one stays.
+	pub.SetFail(false)
+	if n, err := relay.Sweep(ctx, cutoff, 100, nil); n != 1 || err != nil {
+		t.Fatalf("n = %d, err = %v", n, err)
+	}
+	if pub.Count(bus.CaseClassified) != 1 {
+		t.Fatalf("published %d", pub.Count(bus.CaseClassified))
+	}
+	if stale, _ = repo.ListStaleOutbox(ctx, cutoff, 100); len(stale) != 0 {
+		t.Fatalf("stale after sweep = %v", stale)
+	}
+	if left, _ := repo.ListOutbox(ctx, fresh); len(left) != 1 {
+		t.Fatalf("fresh item = %v", left)
 	}
 }

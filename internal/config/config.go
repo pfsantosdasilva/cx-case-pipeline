@@ -180,6 +180,27 @@ func LoadEvents(getenv func(string) string) (Config, error) {
 	return c, errors.Join(append(errs, c.validate())...)
 }
 
+// LoadSweeper reads the settings of the outbox sweeper: region, endpoints,
+// table and bus name (and the local bus-out queue stand-in).
+func LoadSweeper(getenv func(string) string) (Config, error) {
+	get := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	c := Config{
+		HTTPAddr:         ":8080",
+		Region:           get("AWS_REGION", "us-east-1"),
+		DynamoDBEndpoint: get("DYNAMODB_ENDPOINT", ""),
+		SQSEndpoint:      get("SQS_ENDPOINT", ""),
+		EventBusName:     get("EVENT_BUS_NAME", "cx-bus"),
+		BusOutQueueName:  get("BUS_OUT_QUEUE_NAME", "bus-out"),
+		CasesTable:       get("CASES_TABLE", "cx-cases"),
+	}
+	return c, c.validate()
+}
+
 func (c Config) validate() error {
 	var errs []error
 	if _, port, err := net.SplitHostPort(c.HTTPAddr); err != nil || port == "" {

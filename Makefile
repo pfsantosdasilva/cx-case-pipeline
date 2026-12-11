@@ -1,5 +1,5 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-FUNCS := api worker events
+FUNCS := api worker events sweeper
 VERSION_PKG := github.com/PaulinhoEletron/cx-case-pipeline/internal/version.Version
 
 GOBIN := $(shell go env GOPATH)/bin
@@ -23,8 +23,9 @@ SESSION_KEY_PARAM := /cx-case-pipeline/session-key
 API_FN := cx-case-pipeline-api
 WORKER_FN := cx-case-pipeline-worker
 EVENTS_FN := cx-case-pipeline-events
+SWEEPER_FN := cx-case-pipeline-sweeper
 
-.PHONY: bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate agent-password session-key-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
+.PHONY: sweep bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate agent-password session-key-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -60,6 +61,10 @@ down: ## Stop the compose stack and remove volumes
 worker: ## Run the local queue worker against the compose stack (after `make dev` or `docker compose up`)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
 	set -a; . ./$$envfile; set +a; go run ./cmd/localsetup && go run ./cmd/worker
+
+sweep: ## Run one outbox sweep against the compose stack (re-publishes stuck case events)
+	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
+	set -a; . ./$$envfile; set +a; go run ./cmd/localsetup && go run ./cmd/sweeper
 
 events: ## Run the local events consumer (cx-bus events from the local events queue)
 	@envfile=.env; [ -f $$envfile ] || envfile=.env.example; \
@@ -200,13 +205,13 @@ outputs: ## Show the Terraform outputs (none are sensitive)
 	$(TF) output
 
 kill: ## EMERGENCY: reserved concurrency 0 on all Lambdas and disable the queue mappings
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh kill
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) SWEEPER_FN=$(SWEEPER_FN) scripts/killswitch.sh kill
 
 revive: ## Undo `make kill`: remove the concurrency cap and re-enable the queue mappings
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh revive
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) SWEEPER_FN=$(SWEEPER_FN) scripts/killswitch.sh revive
 
 kill-status: ## Show reserved concurrency of all Lambdas and the mapping states (read-only)
-	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) scripts/killswitch.sh status
+	API_FN=$(API_FN) WORKER_FN=$(WORKER_FN) EVENTS_FN=$(EVENTS_FN) SWEEPER_FN=$(SWEEPER_FN) scripts/killswitch.sh status
 
 cost-report: ## Month-to-date cost: this project (tag) and the account total (read-only)
 	scripts/cost-report.sh
