@@ -37,3 +37,8 @@ func CanTransition(from, to Status) bool {
 	}
 	return false
 }
+
+// AllStatuses returns every known status in lifecycle order.
+func AllStatuses() []Status {
+	return []Status{StatusReceived, StatusClassified, StatusAutoReplied, StatusRouted, StatusHumanQueue, StatusResolved}
+}

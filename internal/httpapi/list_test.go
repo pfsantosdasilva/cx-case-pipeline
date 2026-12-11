@@ -61,7 +61,7 @@ func TestListCases(t *testing.T) {
 		code        int
 		ids         []string
 	}{
-		{"all newest first", "", 200, []string{seeded[0].ID, seeded[2].ID, seeded[1].ID}},
+		{"all newest first", "", 200, []string{seeded[2].ID, seeded[1].ID, seeded[0].ID}},
 		{"by status", "?status=human_queue", 200, []string{seeded[0].ID}},
 		{"empty status filter result", "?status=resolved", 200, nil},
 		{"invalid status", "?status=bogus", 400, nil},

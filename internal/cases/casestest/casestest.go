@@ -17,12 +17,14 @@ import (
 // delete test items mid-test.
 var base = time.Now().UTC().Truncate(time.Millisecond)
 
-func newCase(t *testing.T) cases.Case {
+func newCase(t *testing.T) cases.Case { return newCaseAt(t, base) }
+
+func newCaseAt(t *testing.T, at time.Time) cases.Case {
 	t.Helper()
 	c, err := cases.New(cases.NewInput{
 		Source: cases.SourceWebhook, Subject: "Late delivery", Body: "Where is my parcel?",
 		CustomerEmail: "c@example.com", ExternalRef: "ext-1",
-	}, func() time.Time { return base }, rand.Reader)
+	}, func() time.Time { return at }, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,15 +318,16 @@ func RunRepositoryTests(t *testing.T, newRepo func(t *testing.T) cases.Repositor
 	})
 
 	run("list newest first, filtered by status, limited", func(t *testing.T, r cases.Repository) {
+		// ids[0] is the newest by creation time, ids[2] the oldest.
 		var ids []string
 		for i := 0; i < 3; i++ {
-			c := newCase(t)
+			c := newCaseAt(t, base.Add(-time.Duration(i)*time.Second))
 			if err := r.Create(ctx, c); err != nil {
 				t.Fatal(err)
 			}
 			ids = append(ids, c.ID)
 		}
-		// make the last created case the oldest update and move the first to classified
+		// status changes move cases between statuses but not their creation order
 		if _, err := r.Classify(ctx, ids[0], 1, "billing", base.Add(2*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
@@ -349,6 +352,49 @@ func RunRepositoryTests(t *testing.T, newRepo func(t *testing.T) cases.Repositor
 		two, err := r.List(ctx, nil, 2)
 		if err != nil || len(two) != 2 || two[0].ID != ids[0] {
 			t.Fatalf("limit = %v, %v", two, err)
+		}
+	})
+
+	run("list by status follows status changes and merges all newest first", func(t *testing.T, r cases.Repository) {
+		const n = 12
+		ids := make([]string, n)
+		for i := 0; i < n; i++ {
+			c := newCaseAt(t, base.Add(-time.Duration(i)*time.Second)) // ids[0] newest
+			if err := r.Create(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = c.ID
+		}
+		for _, i := range []int{1, 4, 7} {
+			if _, err := r.Classify(ctx, ids[i], 1, "billing", base); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.UpdateStatus(ctx, ids[4], 2, cases.StatusRouted, base); err != nil {
+			t.Fatal(err)
+		}
+		check := func(name string, st *cases.Status, limit int, want ...int) {
+			got, err := r.List(ctx, st, limit)
+			if err != nil || len(got) != len(want) {
+				t.Fatalf("%s: got %d, %v, want %d", name, len(got), err, len(want))
+			}
+			for k, w := range want {
+				if got[k].ID != ids[w] {
+					t.Fatalf("%s: position %d = %s, want ids[%d]", name, k, got[k].ID, w)
+				}
+			}
+		}
+		recv, cls, rt := cases.StatusReceived, cases.StatusClassified, cases.StatusRouted
+		check("classified", &cls, 10, 1, 7)
+		check("routed", &rt, 10, 4)
+		check("received limited", &recv, 3, 0, 2, 3)
+		check("all limited", nil, 5, 0, 1, 2, 3, 4)
+		got, err := r.List(ctx, nil, 100)
+		if err != nil || len(got) != n {
+			t.Fatalf("all = %d, %v", len(got), err)
+		}
+		if got, err := r.List(ctx, nil, 0); err != nil || len(got) != 0 {
+			t.Fatalf("limit 0 = %d, %v", len(got), err)
 		}
 	})
 

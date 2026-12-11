@@ -104,10 +104,9 @@ data "aws_iam_policy_document" "api" {
       "dynamodb:UpdateItem",
       "dynamodb:DeleteItem",
       "dynamodb:Query",
-      "dynamodb:Scan",
       "dynamodb:DescribeTable",
     ]
-    resources = [var.table_arn]
+    resources = [var.table_arn, "${var.table_arn}/index/GSI1"] # case list queries GSI1
   }
 
   # Announce case events on cx-bus (only this bus).
