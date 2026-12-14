@@ -25,7 +25,7 @@ WORKER_FN := cx-case-pipeline-worker
 EVENTS_FN := cx-case-pipeline-events
 SWEEPER_FN := cx-case-pipeline-sweeper
 
-.PHONY: sweep bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate agent-password session-key-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
+.PHONY: e2e-aws sweep bus-peek events emit-incident emit-handoff help fmt fmt-fix lint test test-integration build vuln dev down clean webhook-sample worker tf-init tf-fmt tf-validate plan cost-check webhook-secret origin-secret origin-secret-rotate agent-password session-key-rotate outputs bootstrap-init bootstrap-plan bootstrap-apply kill revive kill-status cost-report
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "%-16s %s\n", $$1, $$2}'
@@ -49,6 +49,9 @@ test-integration: ## Integration tests against the compose stack
 
 e2e: ## Local end-to-end gate: stack, api, worker, signed webhook, classification, idempotency
 	@bash scripts/e2e.sh
+
+e2e-aws: ## Production end-to-end check through Cloudflare (creates one test case)
+	@bash scripts/e2e-aws.sh
 
 dev: ## Start the compose stack and run the API locally
 	docker compose up -d --wait

@@ -1,5 +1,8 @@
 // Command webhooksign sends a signed sample webhook to the local API.
-// It reads WEBHOOK_SECRET and ORIGIN_AUTH from the environment and is for local use only.
+// It reads WEBHOOK_SECRET and ORIGIN_AUTH from the environment. Optional WEBHOOK_URL
+// targets another host (then ORIGIN_AUTH is not needed: Cloudflare adds it);
+// CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET add the Cloudflare Access
+// service-token headers; WEBHOOK_SUBJECT and WEBHOOK_BODY override the sample text.
 package main
 
 import (
@@ -23,27 +26,44 @@ func main() {
 		os.Exit(1)
 	}
 	origin := os.Getenv("ORIGIN_AUTH")
-	if origin == "" {
+	url := os.Getenv("WEBHOOK_URL")
+	if origin == "" && url == "" {
 		fmt.Fprintln(os.Stderr, "webhooksign: ORIGIN_AUTH is empty")
 		os.Exit(1)
 	}
-	url, ref := "http://localhost:8080/v1/webhooks/cases", "sample-1"
+	if url == "" {
+		url = "http://localhost:8080/v1/webhooks/cases"
+	}
+	ref := "sample-1"
 	if len(os.Args) > 1 {
 		ref = os.Args[1]
 	}
-	body := []byte(fmt.Sprintf(`{"external_ref":%q,"subject":"Where is my order?","body":"My order has not arrived yet.","customer_email":"customer@example.com"}`, ref))
+	subject, text := "Where is my order?", "My order has not arrived yet."
+	if v := os.Getenv("WEBHOOK_SUBJECT"); v != "" {
+		subject = v
+	}
+	if v := os.Getenv("WEBHOOK_BODY"); v != "" {
+		text = v
+	}
+	body := []byte(fmt.Sprintf(`{"external_ref":%q,"subject":%q,"body":%q,"customer_email":"customer@example.com"}`, ref, subject, text))
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body)) //nolint:gosec // operator-supplied URL, dev tool
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "webhooksign:", err)
 		os.Exit(1)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(httpapi.HeaderOriginAuth, origin)
+	if origin != "" {
+		req.Header.Set(httpapi.HeaderOriginAuth, origin)
+	}
+	if id, sec := os.Getenv("CF_ACCESS_CLIENT_ID"), os.Getenv("CF_ACCESS_CLIENT_SECRET"); id != "" && sec != "" {
+		req.Header.Set("CF-Access-Client-Id", id)
+		req.Header.Set("CF-Access-Client-Secret", sec)
+	}
 	req.Header.Set(intake.HeaderTimestamp, ts)
 	req.Header.Set(intake.HeaderSignature, intake.Sign([]byte(secret), ts, body))
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req) //nolint:gosec // fixed localhost URL, local dev tool
+	resp, err := client.Do(req) //nolint:gosec // operator-supplied URL, dev tool
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "webhooksign:", err)
 		os.Exit(1)
