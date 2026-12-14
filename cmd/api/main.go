@@ -64,6 +64,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	clientSalt := intake.DeriveClientSalt([]byte(cfg.SessionKey))
 	repo := dynamo.New(clients.DynamoDB, cfg.CasesTable)
 	queue := sqsqueue.New(clients.SQS, cfg.SQSQueueName)
 	api := httpapi.New(httpapi.Options{
@@ -74,10 +75,11 @@ func run(logger *slog.Logger) error {
 			Logger: logger,
 		},
 		Form: &intake.FormHandler{
-			Repo:    repo,
-			Queue:   queue,
-			Limiter: dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.FormRateLimit, cfg.FormRateWindow),
-			Logger:  logger,
+			Repo:       repo,
+			Queue:      queue,
+			Limiter:    dynamo.NewLimiter(clients.DynamoDB, cfg.CasesTable, cfg.FormRateLimit, cfg.FormRateWindow),
+			ClientSalt: clientSalt,
+			Logger:     logger,
 		},
 		Cases: repo,
 		Agent: &httpapi.AgentAuth{
@@ -86,6 +88,7 @@ func run(logger *slog.Logger) error {
 			SessionKey:     []byte(cfg.SessionKey),
 			InsecureCookie: cfg.AgentInsecureCookie,
 			Limiter:        &ratelimit.Memory{Limit: 5, Window: time.Minute},
+			ClientSalt:     clientSalt,
 		},
 		Relay:   &bus.Relay{Outbox: repo, Publisher: awsx.NewPublisher(clients, cfg), Logger: logger},
 		Requeue: queue,

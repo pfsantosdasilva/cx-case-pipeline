@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -276,5 +277,38 @@ func TestResolvedByPrecedence(t *testing.T) {
 		if got := resolvedBy(req(tt.email, tt.session)); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+type keyLimiter struct{ keys []string }
+
+func (l *keyLimiter) Allow(_ context.Context, key string) (bool, time.Duration, error) {
+	l.keys = append(l.keys, key)
+	return true, 0, nil
+}
+
+func TestFailedLoginLogsNoUsernameOrIP(t *testing.T) {
+	var buf bytes.Buffer
+	a := testAgent(t)
+	kl := &keyLimiter{}
+	a.Limiter = kl
+	a.ClientSalt = []byte("test-salt")
+	h := New(Options{Cases: memory.New(), Agent: a, Logger: slog.New(slog.NewJSONHandler(&buf, nil))})
+	hdr := withHdr(map[string]string{"CF-Connecting-IP": "203.0.113.77"})
+	rec := do(h, http.MethodPost, "/agent/login", hdr, loginForm("someone@example.test", "wrong-pass"))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	out := buf.String()
+	for _, bad := range []string{"someone", "example.test", "203.0.113.77", "wrong-pass", `"ip"`, `"username":`} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("log leaks %q: %s", bad, out)
+		}
+	}
+	if !strings.Contains(out, `"client":"`) || !strings.Contains(out, `"username_len":20`) {
+		t.Fatalf("log missing fields: %s", out)
+	}
+	if len(kl.keys) != 1 || len(kl.keys[0]) != 32 || strings.Contains(kl.keys[0], "203.0.113.77") {
+		t.Fatalf("limiter keys %v", kl.keys)
 	}
 }

@@ -316,6 +316,26 @@ data "aws_iam_policy_document" "plan_state" {
   }
 }
 
+# ReadOnlyAccess can read SecureStrings; PR workflows must not.
+data "aws_iam_policy_document" "plan_deny_secrets" {
+  statement {
+    sid     = "DenyProjectSecrets"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
+    # GetParametersByPath is authorized on the path itself, without the trailing /*.
+    resources = [
+      format("${local.arn_prefix}:parameter/%s", "ssm", var.project),
+      format("${local.arn_prefix}:parameter/%s/*", "ssm", var.project),
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_deny_secrets" {
+  name   = "deny-secrets"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_deny_secrets.json
+}
+
 # PR plans run with -lock=false, so this role needs no write access at all.
 resource "aws_iam_role" "plan" {
   name                 = "${var.project}-plan"

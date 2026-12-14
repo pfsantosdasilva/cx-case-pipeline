@@ -30,7 +30,9 @@ type AgentAuth struct {
 	InsecureCookie bool
 	// Limiter bounds login attempts per visitor.
 	Limiter ratelimit.Limiter
-	Now     func() time.Time // default time.Now
+	// ClientSalt keys intake.ClientKey (rate-limit key and log field).
+	ClientSalt []byte
+	Now        func() time.Time // default time.Now
 }
 
 func (c *AgentAuth) ready() bool {
@@ -126,9 +128,9 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
-	ip := intake.ClientIP(r)
+	client := intake.ClientKey(r, cfg.ClientSalt)
 	if cfg.Limiter != nil {
-		allowed, retry, err := cfg.Limiter.Allow(r.Context(), ip)
+		allowed, retry, err := cfg.Limiter.Allow(r.Context(), client)
 		if err != nil {
 			a.opts.Logger.Error("login rate limiter failed", "error", err.Error())
 			notConfigured(w)
@@ -151,8 +153,8 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	passOK := agentauth.Verify(cfg.PasswordHash, pass)
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(cfg.Username)) == 1
 	if !passOK || !userOK {
-		// Never log the password; the username is attacker-controlled, so cap it.
-		a.opts.Logger.Warn("agent login failed", "ip", ip, "username", truncate(user, 64))
+		// Never log the password, the username or the raw IP (personal data).
+		a.opts.Logger.Warn("agent login failed", "client", client, "username_len", len(user))
 		web.LoginPage(w, http.StatusUnauthorized, true)
 		return
 	}
@@ -176,11 +178,4 @@ func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: !insecure, SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, loginPath, http.StatusSeeOther)
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }
