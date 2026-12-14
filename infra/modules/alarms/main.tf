@@ -60,7 +60,7 @@ resource "aws_sns_topic_policy" "alerts" {
 resource "aws_cloudwatch_metric_alarm" "dlq" {
   for_each = toset(var.dlq_names)
 
-  alarm_name          = "${var.project}-${each.value}-not-empty"
+  alarm_name          = "${each.value}-not-empty" # DLQ names already carry the project prefix
   alarm_description   = "Messages are waiting in ${each.value}"
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
