@@ -22,8 +22,7 @@ variable "event_bus_arn" {
   type = string
 }
 
-# null = unset. New accounts with a quota of 10 cannot reserve; set once the
-# quota is raised.
+# Reserved concurrency (>= 1); null leaves the function unreserved.
 variable "reserved_concurrency" {
   type    = number
   default = null

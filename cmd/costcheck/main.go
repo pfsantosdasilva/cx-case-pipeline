@@ -80,7 +80,10 @@ func check(r io.Reader) ([]string, error) {
 	}
 	var problems []string
 	logRetention := map[string]float64{} // log group name -> retention days
-	type fn struct{ addr, name string }
+	type fn struct {
+		addr, name string
+		reserved   float64 // -1 = unreserved or unknown
+	}
 	var lambdas []fn
 
 	for _, rc := range p.ResourceChanges {
@@ -98,10 +101,17 @@ func check(r io.Reader) ([]string, error) {
 			logRetention[name] = days
 		case "aws_lambda_function":
 			name, _ := after["function_name"].(string)
-			lambdas = append(lambdas, fn{rc.Address, name})
+			reserved := float64(-1)
+			if v, ok := after["reserved_concurrent_executions"].(float64); ok {
+				reserved = v
+			}
+			lambdas = append(lambdas, fn{rc.Address, name, reserved})
 		}
 	}
 	for _, l := range lambdas {
+		if l.reserved < 1 {
+			problems = append(problems, fmt.Sprintf("%s: reserved_concurrent_executions must be >= 1 (0 is the kill switch, never a Terraform value)", l.addr))
+		}
 		days, ok := logRetention["/aws/lambda/"+l.name]
 		switch {
 		case l.name == "":

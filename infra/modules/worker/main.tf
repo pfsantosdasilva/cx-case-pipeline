@@ -38,8 +38,7 @@ variable "bedrock_model_id" {
   type = string
 }
 
-# null = unset. New accounts with a quota of 10 cannot reserve; set 2-5 once the
-# quota is raised.
+# Reserved concurrency (>= 1); null leaves the function unreserved.
 variable "reserved_concurrency" {
   type    = number
   default = null

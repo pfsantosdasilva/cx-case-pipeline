@@ -105,7 +105,7 @@ Laptop only, uses the AWS CLI with `AWS_PROFILE` (default `paulo`; run `aws logi
 
 ```sh
 make kill         # emergency stop: reserved concurrency 0 on the api and worker Lambdas, worker queue mapping disabled
-make revive       # undo: remove the concurrency cap, re-enable the queue mapping
+make revive       # undo: restore the Terraform concurrency (api 5, worker 2, events 2, sweeper 1), re-enable the queue mappings
 make kill-status  # read-only: reserved concurrency of both functions and the mapping state
 make cost-report  # read-only: month-to-date cost for tag project=cx-case-pipeline and for the whole account
 ```

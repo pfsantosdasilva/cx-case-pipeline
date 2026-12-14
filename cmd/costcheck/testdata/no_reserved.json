@@ -1,0 +1,1 @@
+{"resource_changes":[{"address":"aws_lambda_function.api","type":"aws_lambda_function","change":{"actions":["create"],"after":{"function_name":"api"}}},{"address":"aws_cloudwatch_log_group.x","type":"aws_cloudwatch_log_group","change":{"actions":["create"],"after":{"name":"/aws/lambda/api","retention_in_days":7}}}]}

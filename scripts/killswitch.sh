@@ -8,6 +8,12 @@ WORKER_FN="${WORKER_FN:-cx-case-pipeline-worker}"
 EVENTS_FN="${EVENTS_FN:-cx-case-pipeline-events}"
 SWEEPER_FN="${SWEEPER_FN:-cx-case-pipeline-sweeper}"
 
+# Reserved concurrency restored by revive. Keep in step with reserved_concurrency in infra/variables.tf.
+API_CONCURRENCY="${API_CONCURRENCY:-5}"
+WORKER_CONCURRENCY="${WORKER_CONCURRENCY:-2}"
+EVENTS_CONCURRENCY="${EVENTS_CONCURRENCY:-2}"
+SWEEPER_CONCURRENCY="${SWEEPER_CONCURRENCY:-1}"
+
 # Event source mappings of the queue consumers (worker and events).
 esm_uuids() {
   local fn
@@ -32,10 +38,12 @@ kill_all() {
 
 revive_all() {
   local fn uuid
-  # Terraform default for reserved_concurrency is null (unreserved), so deleting restores it.
-  for fn in "$API_FN" "$WORKER_FN" "$EVENTS_FN" "$SWEEPER_FN"; do
-    aws lambda delete-function-concurrency --function-name "$fn"
-    echo "removed reserved concurrency of $fn"
+  # Restore the Terraform values (infra/variables.tf), so the next plan shows no drift.
+  local pair
+  for pair in "$API_FN=$API_CONCURRENCY" "$WORKER_FN=$WORKER_CONCURRENCY" "$EVENTS_FN=$EVENTS_CONCURRENCY" "$SWEEPER_FN=$SWEEPER_CONCURRENCY"; do
+    fn="${pair%%=*}"
+    aws lambda put-function-concurrency --function-name "$fn" --reserved-concurrent-executions "${pair#*=}" >/dev/null
+    echo "set reserved concurrency of $fn to ${pair#*=}"
   done
   for uuid in $(esm_uuids); do
     aws lambda update-event-source-mapping --uuid "$uuid" --enabled >/dev/null
