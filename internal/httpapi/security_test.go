@@ -3,11 +3,12 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestSecurityHeaders(t *testing.T) {
-	const secret = "0123456789abcdef0123456789abcdef"
+	originAuth := strings.Repeat("x", 32) // test value, not a credential
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/page" {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'")
@@ -15,7 +16,7 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	h := SecurityHeaders(RequireOrigin([]byte(secret), inner))
+	h := SecurityHeaders(RequireOrigin([]byte(originAuth), inner))
 
 	defaults := map[string]string{
 		"X-Content-Type-Options":       "nosniff",
@@ -35,9 +36,9 @@ func TestSecurityHeaders(t *testing.T) {
 		code   int
 		want   map[string]string // overrides on top of defaults
 	}{
-		{"json 200", "/healthz", secret, http.StatusOK, nil},
+		{"json 200", "/healthz", originAuth, http.StatusOK, nil},
 		{"origin 403", "/healthz", "", http.StatusForbidden, nil},
-		{"handler override wins", "/page", secret, http.StatusOK, map[string]string{
+		{"handler override wins", "/page", originAuth, http.StatusOK, map[string]string{
 			"Content-Security-Policy": "default-src 'self'; object-src 'none'",
 			"Cache-Control":           "no-cache",
 		}},
