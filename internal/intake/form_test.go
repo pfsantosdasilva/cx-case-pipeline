@@ -191,3 +191,74 @@ func TestClientIP(t *testing.T) {
 		})
 	}
 }
+
+type recordLimiter struct{ keys []string }
+
+func (l *recordLimiter) Allow(_ context.Context, key string) (bool, time.Duration, error) {
+	l.keys = append(l.keys, key)
+	return true, 0, nil
+}
+
+func TestClientKey(t *testing.T) {
+	salt := []byte("test-salt")
+	key := func(remote, cf string, s []byte) string {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
+		r.RemoteAddr = remote
+		if cf != "" {
+			r.Header.Set("CF-Connecting-IP", cf)
+		}
+		return ClientKey(r, s)
+	}
+	tests := []struct {
+		name string
+		a, b string
+		sa   []byte
+		sb   []byte
+		same bool
+	}{
+		{"same ipv4", "198.51.100.7", "198.51.100.7", salt, salt, true},
+		{"different ipv4", "198.51.100.7", "198.51.100.8", salt, salt, false},
+		{"ipv6 same /64", "2001:db8:1:2::1", "2001:db8:1:2:ffff::9", salt, salt, true},
+		{"ipv6 different /64", "2001:db8:1:2::1", "2001:db8:1:3::1", salt, salt, false},
+		{"different salt", "198.51.100.7", "198.51.100.7", salt, []byte("other-salt"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ka, kb := key("10.0.0.1:1", tt.a, tt.sa), key("10.0.0.1:1", tt.b, tt.sb)
+			if (ka == kb) != tt.same {
+				t.Fatalf("a=%s b=%s same=%v want %v", ka, kb, ka == kb, tt.same)
+			}
+			if len(ka) != 32 || strings.Contains(ka, tt.a) {
+				t.Fatalf("bad key %q", ka)
+			}
+		})
+	}
+	t.Run("cloudflare header vs remote addr", func(t *testing.T) {
+		viaHeader := key("10.0.0.1:1", "198.51.100.7", salt)
+		viaRemote := key("198.51.100.7:4000", "", salt)
+		if viaHeader != viaRemote {
+			t.Fatal("same address must give the same key")
+		}
+		if viaHeader == key("10.0.0.1:1", "", salt) {
+			t.Fatal("header must win over RemoteAddr")
+		}
+	})
+	t.Run("unparsable address still hashed", func(t *testing.T) {
+		if k := key("garbage", "", salt); len(k) != 32 || strings.Contains(k, "garbage") {
+			t.Fatalf("key %q", k)
+		}
+	})
+}
+
+func TestFormLimiterGetsClientKeyNotIP(t *testing.T) {
+	e := newFormEnv(5)
+	l := &recordLimiter{}
+	e.h.Limiter = l
+	e.h.ClientSalt = []byte("test-salt")
+	if rec := e.post(goodForm, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("code %d", rec.Code)
+	}
+	if len(l.keys) != 1 || len(l.keys[0]) != 32 || strings.Contains(l.keys[0], "192.0.2.1") {
+		t.Fatalf("limiter keys %v", l.keys)
+	}
+}

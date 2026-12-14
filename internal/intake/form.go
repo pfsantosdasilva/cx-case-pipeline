@@ -3,7 +3,10 @@ package intake
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -33,9 +36,11 @@ type FormHandler struct {
 	Repo    cases.Repository
 	Queue   Enqueuer
 	Limiter ratelimit.Limiter
-	Now     cases.Clock   // default time.Now
-	Timeout time.Duration // per outbound call, default 3s
-	Logger  *slog.Logger  // default slog.Default
+	// ClientSalt keys ClientKey; the raw IP is never stored or logged.
+	ClientSalt []byte
+	Now        cases.Clock   // default time.Now
+	Timeout    time.Duration // per outbound call, default 3s
+	Logger     *slog.Logger  // default slog.Default
 }
 
 type formPayload struct {
@@ -60,6 +65,37 @@ func ClientIP(r *http.Request) string {
 	return host
 }
 
+// ClientKeyInfo is the HKDF-like label used to derive the client-key salt.
+const ClientKeyInfo = "client-key/v1"
+
+// DeriveClientSalt derives the client-key salt from an existing secret, so no
+// extra secret has to be stored.
+func DeriveClientSalt(secret []byte) []byte {
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte(ClientKeyInfo))
+	return m.Sum(nil)
+}
+
+// ClientKey returns a pseudonymous key for the visitor: a short HMAC of the
+// address (the /64 prefix for IPv6, so rotating inside a /64 gains nothing).
+// Used for rate limits and logs instead of the raw IP.
+func ClientKey(r *http.Request, salt []byte) string {
+	norm := ClientIP(r)
+	if a, err := netip.ParseAddr(norm); err == nil {
+		a = a.Unmap()
+		if a.Is6() {
+			if p, err := a.Prefix(64); err == nil {
+				norm = p.String()
+			}
+		} else {
+			norm = a.String()
+		}
+	}
+	m := hmac.New(sha256.New, salt)
+	m.Write([]byte(norm))
+	return hex.EncodeToString(m.Sum(nil)[:16])
+}
+
 // ServeHTTP implements http.Handler.
 func (h *FormHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	now, timeout, log := h.Now, h.Timeout, h.Logger
@@ -75,8 +111,8 @@ func (h *FormHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	ip := ClientIP(r)
-	allowed, retry, err := h.Limiter.Allow(ctx, ip)
+	client := ClientKey(r, h.ClientSalt)
+	allowed, retry, err := h.Limiter.Allow(ctx, client)
 	if err != nil {
 		log.Error("rate limiter failed", "error", err.Error())
 		fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
@@ -121,7 +157,7 @@ func (h *FormHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if key != "" {
 		// Scoped to the visitor so one visitor cannot collide with another's key.
-		in.ID = cases.DeterministicID(cases.SourceForm, ip+"|"+key)
+		in.ID = cases.DeterministicID(cases.SourceForm, client+"|"+key)
 	}
 	c, err := cases.New(in, now, rand.Reader)
 	if err != nil {
