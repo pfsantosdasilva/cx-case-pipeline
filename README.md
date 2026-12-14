@@ -26,6 +26,9 @@ Settings come from `.env` (copy `.env.example`); without it, `.env.example` is u
 rules to classify the case, and checks that a repeated webhook creates no second case. It cleans up after itself
 (`E2E_KEEP=1` leaves the stack running).
 
+`make e2e-aws` runs the same flow against production through Cloudflare Access (needs `CF_ACCESS_CLIENT_ID` and
+`CF_ACCESS_CLIENT_SECRET` in `.env` and an AWS login). It creates one real test case; set `AGENT_PASSWORD` to also resolve it.
+
 ## Build
 
 ```sh
