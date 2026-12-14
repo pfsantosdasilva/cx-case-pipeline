@@ -39,11 +39,11 @@ func TestHandler(t *testing.T) {
 				t.Fatalf("content type = %q", h.Get("Content-Type"))
 			}
 			if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") ||
-				!strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe-inline") {
+				!strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "object-src 'none'") || strings.Contains(csp, "unsafe-inline") {
 				t.Fatalf("csp = %q", csp)
 			}
-			if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" {
-				t.Fatalf("headers = %v", h)
+			if h.Get("Cache-Control") != "no-cache" {
+				t.Fatalf("cache-control = %q", h.Get("Cache-Control"))
 			}
 			if tt.method == http.MethodGet && rec.Body.Len() == 0 {
 				t.Fatal("empty body")

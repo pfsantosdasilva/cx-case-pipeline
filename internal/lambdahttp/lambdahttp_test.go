@@ -161,7 +161,7 @@ func TestContextPassedThrough(t *testing.T) {
 }
 
 func TestHealthzEndToEnd(t *testing.T) {
-	h := Handler(httpapi.New(httpapi.Options{Version: "test"}))
+	h := Handler(httpapi.New(httpapi.Options{}))
 	resp, err := h(t.Context(), event("GET", "/healthz", ""))
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestHealthzEndToEnd(t *testing.T) {
 		t.Fatalf("resp: %+v", resp)
 	}
 	var m map[string]string
-	if err := json.Unmarshal([]byte(resp.Body), &m); err != nil || m["status"] != "ok" || m["version"] != "test" {
+	if err := json.Unmarshal([]byte(resp.Body), &m); err != nil || len(m) != 1 || m["status"] != "ok" {
 		t.Fatalf("body %q err %v", resp.Body, err)
 	}
 	resp, _ = h(t.Context(), event("POST", "/healthz", ""))

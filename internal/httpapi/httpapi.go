@@ -21,7 +21,6 @@ type Checker interface {
 
 // Options configure the handler.
 type Options struct {
-	Version      string
 	Checkers     []Checker
 	CheckTimeout time.Duration // per-checker timeout, default 2s
 	Logger       *slog.Logger
@@ -96,7 +95,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (a *api) healthz(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": a.opts.Version})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (a *api) readyz(w http.ResponseWriter, r *http.Request) {
@@ -109,10 +108,10 @@ func (a *api) readyz(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if ready {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "checks": results})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 		return
 	}
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "checks": results})
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 }
 
 // runCheck runs c and returns early when ctx expires, even if the checker
@@ -142,7 +141,7 @@ func (a *api) runChecks(parent context.Context) map[string]string {
 			status := "ok"
 			if err := runCheck(ctx, c); err != nil {
 				status = "unavailable"
-				a.opts.Logger.Error("readiness check failed", "check", c.Name(), "error", err.Error())
+				a.opts.Logger.Warn("readiness check failed", "check", c.Name(), "error", err.Error())
 			}
 			mu.Lock()
 			results[c.Name()] = status

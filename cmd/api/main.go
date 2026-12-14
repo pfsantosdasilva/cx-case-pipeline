@@ -89,7 +89,6 @@ func run(logger *slog.Logger) error {
 		},
 		Relay:   &bus.Relay{Outbox: repo, Publisher: awsx.NewPublisher(clients, cfg), Logger: logger},
 		Requeue: queue,
-		Version: version.Version,
 		Checkers: []httpapi.Checker{
 			awsx.DynamoDBChecker{Client: clients.DynamoDB, TableName: cfg.CasesTable},
 			awsx.SQSChecker{Client: clients.SQS, QueueName: cfg.SQSQueueName},
@@ -97,7 +96,8 @@ func run(logger *slog.Logger) error {
 		Logger: logger,
 	})
 	// The whole mux, health checks included, is reachable only through Cloudflare.
-	handler := httpapi.RequireOrigin([]byte(cfg.OriginAuth), api)
+	// SecurityHeaders is outermost so even the origin-check 403 carries the headers.
+	handler := httpapi.SecurityHeaders(httpapi.RequireOrigin([]byte(cfg.OriginAuth), api))
 
 	if os.Getenv("AWS_LAMBDA_RUNTIME_API") != "" {
 		logger.Info("starting lambda", "version", version.Version)
