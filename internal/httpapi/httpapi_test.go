@@ -25,7 +25,6 @@ func ok(context.Context) error { return nil }
 
 func newHandler(cs ...Checker) http.Handler {
 	return New(Options{
-		Version:      "test",
 		Checkers:     cs,
 		CheckTimeout: 100 * time.Millisecond,
 		Logger:       slog.New(slog.NewJSONHandler(io.Discard, nil)),
@@ -43,7 +42,7 @@ func TestHealthz(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body["status"] != "ok" || body["version"] != "test" {
+	if len(body) != 1 || body["status"] != "ok" {
 		t.Fatalf("body = %v", body)
 	}
 }
@@ -53,33 +52,28 @@ func TestReadyz(t *testing.T) {
 		name     string
 		checkers []Checker
 		wantCode int
-		want     map[string]string
 		maxDur   time.Duration
 	}{
 		{
 			name:     "all ok",
 			checkers: []Checker{fakeChecker{"a", ok}, fakeChecker{"b", ok}},
 			wantCode: http.StatusOK,
-			want:     map[string]string{"a": "ok", "b": "ok"},
 		},
 		{
 			name:     "no checkers",
 			wantCode: http.StatusOK,
-			want:     map[string]string{},
 		},
 		{
 			name: "one failing, error text not leaked",
 			checkers: []Checker{fakeChecker{"a", ok},
 				fakeChecker{"b", func(context.Context) error { return errors.New("secret internal detail") }}},
 			wantCode: http.StatusServiceUnavailable,
-			want:     map[string]string{"a": "ok", "b": "unavailable"},
 		},
 		{
 			name: "one timing out",
 			checkers: []Checker{fakeChecker{"a", ok},
 				fakeChecker{"slow", func(context.Context) error { time.Sleep(2 * time.Second); return nil }}},
 			wantCode: http.StatusServiceUnavailable,
-			want:     map[string]string{"a": "ok", "slow": "unavailable"},
 			maxDur:   time.Second,
 		},
 	}
@@ -97,19 +91,16 @@ func TestReadyz(t *testing.T) {
 			if strings.Contains(rec.Body.String(), "secret internal detail") {
 				t.Fatal("raw error leaked to client")
 			}
-			var body struct {
-				Checks map[string]string `json:"checks"`
-			}
+			var body map[string]string
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if len(body.Checks) != len(tt.want) {
-				t.Fatalf("checks = %v, want %v", body.Checks, tt.want)
+			wantStatus := "ready"
+			if tt.wantCode != http.StatusOK {
+				wantStatus = "unavailable"
 			}
-			for k, v := range tt.want {
-				if body.Checks[k] != v {
-					t.Fatalf("checks[%s] = %q, want %q", k, body.Checks[k], v)
-				}
+			if len(body) != 1 || body["status"] != wantStatus {
+				t.Fatalf("body = %v, want only status %q", body, wantStatus)
 			}
 		})
 	}

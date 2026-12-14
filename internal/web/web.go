@@ -12,7 +12,7 @@ var static embed.FS
 
 // csp forbids inline script and style, and any third-party origin.
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; " +
-	"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 
 type asset struct {
 	file        string
@@ -48,8 +48,6 @@ func Handler() http.Handler {
 		h := w.Header()
 		h.Set("Content-Type", a.contentType)
 		h.Set("Content-Security-Policy", csp)
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-cache")
 		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodGet {
@@ -73,9 +71,7 @@ func LoginPage(w http.ResponseWriter, status int, failed bool) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", csp)
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Cache-Control", "no-store")
+	h.Set("Cache-Control", "no-store") // explicit: the page may carry a login error
 	w.WriteHeader(status)
 	_, _ = w.Write(bytes.Replace(body, []byte("<!--ERROR-->"), []byte(msg), 1))
 }
