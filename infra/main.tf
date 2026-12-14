@@ -55,7 +55,7 @@ module "api" {
   agent_password_hash_arn   = local.agent_password_hash_arn
   session_key_param         = local.session_key_param
   session_key_arn           = local.session_key_arn
-  reserved_concurrency      = var.reserved_concurrency
+  reserved_concurrency      = var.reserved_concurrency.api
 }
 
 module "worker" {
@@ -68,7 +68,7 @@ module "worker" {
   table_arn            = module.table.arn
   queue_name           = module.queue.name
   queue_arn            = module.queue.arn
-  reserved_concurrency = var.reserved_concurrency
+  reserved_concurrency = var.reserved_concurrency.worker
   region               = var.region
   bedrock_model_id     = var.bedrock_model_id
 }
@@ -91,7 +91,7 @@ module "events" {
   cases_queue_name     = module.queue.name
   cases_queue_arn      = module.queue.arn
   events_queue_arn     = module.events_queue.arn
-  reserved_concurrency = var.reserved_concurrency
+  reserved_concurrency = var.reserved_concurrency.events
 }
 
 # Re-publishes case events stuck in the outbox (scheduled every 15 minutes).
@@ -103,7 +103,7 @@ module "sweeper" {
   table_arn            = module.table.arn
   event_bus_name       = local.event_bus_name
   event_bus_arn        = local.event_bus_arn
-  reserved_concurrency = var.reserved_concurrency
+  reserved_concurrency = var.reserved_concurrency.sweeper
 }
 
 # The bus is shared by the CX services: created only when this stack is told to.

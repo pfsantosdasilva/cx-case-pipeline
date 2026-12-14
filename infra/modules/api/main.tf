@@ -62,11 +62,32 @@ variable "session_key_arn" {
   type = string
 }
 
-# null = unset. New accounts with a quota of 10 cannot reserve; set 2-5 once the
-# quota is raised.
+# Reserved concurrency (>= 1); null leaves the function unreserved.
 variable "reserved_concurrency" {
   type    = number
   default = null
+}
+
+# Per-route throttles (requests per second, burst) for the two public write
+# paths. Everything else uses the 10/20 stage default.
+variable "cases_throttle_rate" {
+  type    = number
+  default = 1
+}
+
+variable "cases_throttle_burst" {
+  type    = number
+  default = 5
+}
+
+variable "login_throttle_rate" {
+  type    = number
+  default = 1
+}
+
+variable "login_throttle_burst" {
+  type    = number
+  default = 3
 }
 
 # Created before the function so Lambda never auto-creates an unbounded group.
@@ -188,6 +209,20 @@ resource "aws_apigatewayv2_route" "default" {
   target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
 }
 
+# Explicit routes exist only so they can carry their own throttle. The key must
+# equal the path the app serves; the Lambda adapter routes on rawPath.
+resource "aws_apigatewayv2_route" "post_cases" {
+  api_id    = aws_apigatewayv2_api.this.id
+  route_key = "POST /v1/cases"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+}
+
+resource "aws_apigatewayv2_route" "post_login" {
+  api_id    = aws_apigatewayv2_api.this.id
+  route_key = "POST /agent/login"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
@@ -196,6 +231,18 @@ resource "aws_apigatewayv2_stage" "default" {
   default_route_settings {
     throttling_rate_limit  = 10
     throttling_burst_limit = 20
+  }
+
+  route_settings {
+    route_key              = aws_apigatewayv2_route.post_cases.route_key
+    throttling_rate_limit  = var.cases_throttle_rate
+    throttling_burst_limit = var.cases_throttle_burst
+  }
+
+  route_settings {
+    route_key              = aws_apigatewayv2_route.post_login.route_key
+    throttling_rate_limit  = var.login_throttle_rate
+    throttling_burst_limit = var.login_throttle_burst
   }
 }
 

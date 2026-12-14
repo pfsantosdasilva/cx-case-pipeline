@@ -19,11 +19,29 @@ variable "create_account_budget" {
   description = "Create the account-wide budgets. True because this is the first project in the account; other projects set false so only one state owns them."
 }
 
-# New accounts with a Lambda quota of 10 cannot reserve concurrency: leave null
-# until the quota is raised, then set 2-5.
+# Reserved concurrency per function (account quota is 1000). Each must be >= 1:
+# 0 is the kill switch (make kill), never a Terraform value. worker and events
+# must stay >= the SQS event source mapping maximum_concurrency (2), or SQS
+# polling gets throttled. scripts/killswitch.sh (make revive) restores these
+# same values: keep the defaults in step.
 variable "reserved_concurrency" {
-  type    = number
-  default = null
+  type = object({
+    api     = number
+    worker  = number
+    events  = number
+    sweeper = number
+  })
+  default = {
+    api     = 5
+    worker  = 2
+    events  = 2
+    sweeper = 1
+  }
+
+  validation {
+    condition     = alltrue([for v in values(var.reserved_concurrency) : v >= 1])
+    error_message = "Every reserved concurrency must be >= 1 (0 is the kill switch, not a Terraform value)."
+  }
 }
 
 variable "bedrock_model_id" {

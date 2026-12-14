@@ -16,6 +16,7 @@ func TestCheck(t *testing.T) {
 		{"forbidden.json", []string{"aws_nat_gateway", "Interface VPC endpoint"}},
 		{"long_retention.json", []string{"retention must be"}},
 		{"no_log_group.json", []string{"no aws_cloudwatch_log_group"}},
+		{"no_reserved.json", []string{"reserved_concurrent_executions"}},
 		{"vpc_lambda.json", []string{"outside a VPC"}},
 	}
 	for _, tt := range tests {
