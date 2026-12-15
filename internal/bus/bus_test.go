@@ -10,11 +10,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/contracts"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus/bustest"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
+	"github.com/pfsantosdasilva/cx-case-pipeline/contracts"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus/bustest"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/memory"
 )
 
 var at = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

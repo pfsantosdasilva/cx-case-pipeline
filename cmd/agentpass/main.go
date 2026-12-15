@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/agentauth"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/agentauth"
 )
 
 func main() {

@@ -3,8 +3,8 @@ package memory
 import (
 	"testing"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases/casestest"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases/casestest"
 )
 
 func TestRepositoryContract(t *testing.T) {

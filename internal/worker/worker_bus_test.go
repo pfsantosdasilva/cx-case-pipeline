@@ -9,12 +9,12 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/contracts"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus/bustest"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
+	"github.com/pfsantosdasilva/cx-case-pipeline/contracts"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus/bustest"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/memory"
 )
 
 func busHandler(repo *memory.Repo, clf classify.Classifier, pub *bustest.Publisher) *Handler {

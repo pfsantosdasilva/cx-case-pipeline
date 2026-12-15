@@ -12,8 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
 )
 
 // Clients bundles the AWS service clients used by the API.

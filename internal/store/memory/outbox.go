@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
 )
 
 var _ bus.Outbox = (*Repo)(nil)

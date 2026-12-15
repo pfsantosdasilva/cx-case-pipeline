@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/agentauth"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/web"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/agentauth"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/intake"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/web"
 )
 
 const (

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
 )
 
 // Quota enforces daily caps on LLM calls (denial-of-wallet protection): one

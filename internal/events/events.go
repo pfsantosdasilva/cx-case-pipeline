@@ -15,9 +15,9 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/contracts"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
+	"github.com/pfsantosdasilva/cx-case-pipeline/contracts"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/intake"
 )
 
 // DefaultTimeout bounds the store and enqueue calls of one event.

@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
 )
 
 type fakeSSM struct {

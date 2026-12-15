@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // MaxOutputBytes caps the size of model output accepted by ParseResult.

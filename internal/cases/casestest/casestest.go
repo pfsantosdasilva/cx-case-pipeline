@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // base is close to now so TTL sweeps (DynamoDB Local honours them) never

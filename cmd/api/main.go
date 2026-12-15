@@ -13,16 +13,16 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/httpapi"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/lambdahttp"
-	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/version"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/httpapi"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/intake"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/lambdahttp"
+	sqsqueue "github.com/pfsantosdasilva/cx-case-pipeline/internal/queue/sqs"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/dynamo"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/version"
 )
 
 func main() {

@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 FUNCS := api worker events sweeper
-VERSION_PKG := github.com/PaulinhoEletron/cx-case-pipeline/internal/version.Version
+VERSION_PKG := github.com/pfsantosdasilva/cx-case-pipeline/internal/version.Version
 
 GOBIN := $(shell go env GOPATH)/bin
 export PATH := $(PATH):$(GOBIN)

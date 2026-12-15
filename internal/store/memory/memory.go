@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // Repo is a mutex-guarded in-memory repository.

@@ -12,7 +12,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/httpapi"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/httpapi"
 )
 
 type ctxKey struct{}
