@@ -50,9 +50,19 @@ cf_curl() {
 step "/healthz with the service token"
 code="$(cf_curl -o /dev/null -w '%{http_code}' "$base/healthz")"
 [ "$code" = 200 ] || fail "/healthz with token: expected 200, got $code"
-step "/healthz without the token must be refused by Cloudflare Access"
+step "public: /healthz without the token is open"
 code="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "$base/healthz")"
-[ "$code" != 200 ] || fail "/healthz without a token returned 200: Access is not protecting the host"
+[ "$code" = 200 ] || fail "/healthz without a token: expected 200 (public), got $code"
+step "public: the demo form page at / is open"
+code="$(curl -s --max-time 20 -o "$tmp/index.html" -w '%{http_code}' "$base/")"
+[ "$code" = 200 ] || fail "/ without a token: expected 200 (public), got $code"
+grep -q 'id="case-form"' "$tmp/index.html" || fail "/ did not serve the demo form page"
+step "agent paths without the token must be refused by Cloudflare Access"
+for path in /agent/ /v1/agent/cases; do
+  # The app itself answers 401/302 too, so Access is proven by its login redirect.
+  loc="$(curl -s --max-time 20 -o /dev/null -w '%{redirect_url}' "$base$path")"
+  case "$loc" in *cloudflareaccess.com*) ;; *) fail "$path without a token: not redirected to Cloudflare Access (got '$loc')" ;; esac
+done
 
 WEBHOOK_SECRET="$(aws ssm get-parameter --name "$secret_param" --with-decryption --query Parameter.Value --output text)" ||
   fail "could not read $secret_param from SSM"
