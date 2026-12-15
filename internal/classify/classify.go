@@ -98,12 +98,12 @@ func (r Result) Validate() error {
 	switch r.Category {
 	case CategoryBilling, CategoryOrder, CategoryTechnical, CategoryAccount, CategoryOutage, CategoryOther:
 	default:
-		return invalid("unknown category %q", r.Category)
+		return invalid("unknown category (%d bytes)", len(r.Category))
 	}
 	switch r.Urgency {
 	case UrgencyLow, UrgencyMedium, UrgencyHigh:
 	default:
-		return invalid("unknown urgency %q", r.Urgency)
+		return invalid("unknown urgency (%d bytes)", len(r.Urgency))
 	}
 	if math.IsNaN(r.Confidence) || r.Confidence < 0 || r.Confidence > 1 {
 		return invalid("confidence out of range")
