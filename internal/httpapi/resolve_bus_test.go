@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/contracts"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus/bustest"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
+	"github.com/pfsantosdasilva/cx-case-pipeline/contracts"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus/bustest"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/memory"
 )
 
 type recordingQueue struct {

@@ -1,4 +1,4 @@
-module github.com/PaulinhoEletron/cx-case-pipeline
+module github.com/pfsantosdasilva/cx-case-pipeline
 
 go 1.27.5
 

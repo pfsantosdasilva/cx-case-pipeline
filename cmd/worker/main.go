@@ -12,16 +12,16 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/bus"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/bedrock"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/tools"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
-	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/version"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/worker"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/bus"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify/bedrock"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify/tools"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
+	sqsqueue "github.com/pfsantosdasilva/cx-case-pipeline/internal/queue/sqs"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/dynamo"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/version"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/worker"
 )
 
 // newClassifier is the single place that picks the classifier. Both providers

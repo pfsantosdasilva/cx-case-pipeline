@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
 )
 
 type countingClassifier struct{ calls int }

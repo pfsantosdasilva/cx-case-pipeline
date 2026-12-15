@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
-	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
+	sqsqueue "github.com/pfsantosdasilva/cx-case-pipeline/internal/queue/sqs"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/dynamo"
 )
 
 // Requires `docker compose up -d --wait` (DynamoDB Local and ElasticMQ).

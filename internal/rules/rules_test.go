@@ -3,8 +3,8 @@ package rules
 import (
 	"testing"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
 )
 
 func TestDecide(t *testing.T) {

@@ -14,10 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases/casestest"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases/casestest"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
 )
 
 // Requires `docker compose up -d --wait` (DynamoDB Local on :8000).

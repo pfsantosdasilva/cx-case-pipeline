@@ -9,8 +9,8 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/memory"
 )
 
 type fakeSource struct {

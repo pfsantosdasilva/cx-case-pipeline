@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/agentauth"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/agentauth"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/memory"
 )
 
 const testSID = "test-session"

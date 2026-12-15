@@ -13,10 +13,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/smithy-go"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/classify/tools"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/classify/tools"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
 )
 
 type stubAPI struct {

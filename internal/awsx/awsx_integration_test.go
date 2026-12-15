@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
 )
 
 // Requires `docker compose up -d --wait` and the local env (see .env.example).

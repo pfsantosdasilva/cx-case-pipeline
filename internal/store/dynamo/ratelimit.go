@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
 )
 
 // Limiter is a fixed-window ratelimit.Limiter on DynamoDB. Each window is one

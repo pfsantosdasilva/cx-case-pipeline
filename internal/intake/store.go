@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // Result is the outcome of Store.

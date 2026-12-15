@@ -10,8 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
 )
 
 // Requires `docker compose up -d --wait`.

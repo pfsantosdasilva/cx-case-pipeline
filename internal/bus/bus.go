@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/contracts"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/contracts"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // Source is the EventBridge source of every event this service publishes.

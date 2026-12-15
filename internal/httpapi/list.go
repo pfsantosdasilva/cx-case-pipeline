@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // maxListCases caps GET /v1/agent/cases.

@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/ratelimit"
 )
 
 // MaxFormBodyBytes caps the web form request body.

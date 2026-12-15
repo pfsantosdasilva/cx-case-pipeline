@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/agentauth"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/agentauth"
 )
 
 // Sessions is an agentauth.Store on DynamoDB. Each session is one item:

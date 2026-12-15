@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/cases"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/cases"
 )
 
 // CaseStore is the part of the case repository used by the agent API.

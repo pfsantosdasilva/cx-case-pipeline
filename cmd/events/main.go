@@ -12,13 +12,13 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/events"
-	sqsqueue "github.com/PaulinhoEletron/cx-case-pipeline/internal/queue/sqs"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/version"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/worker"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/events"
+	sqsqueue "github.com/pfsantosdasilva/cx-case-pipeline/internal/queue/sqs"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/dynamo"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/version"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/worker"
 )
 
 func main() {

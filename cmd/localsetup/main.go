@@ -9,9 +9,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/awsx"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/config"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/dynamo"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/awsx"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/config"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/store/dynamo"
 )
 
 func main() {

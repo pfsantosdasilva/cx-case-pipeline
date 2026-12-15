@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/httpapi"
-	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/httpapi"
+	"github.com/pfsantosdasilva/cx-case-pipeline/internal/intake"
 )
 
 func main() {
