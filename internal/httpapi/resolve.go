@@ -18,7 +18,6 @@ const (
 	maxResolveBody      = 8 << 10
 	maxResolutionRunes  = 2000
 	maxResolvedByLength = 254
-	accessEmailHeader   = "Cf-Access-Authenticated-User-Email"
 	defaultResolvedBy   = "agent"
 	announceTimeout     = 4 * time.Second
 )
@@ -31,15 +30,10 @@ func badRequest(w http.ResponseWriter, code string) {
 	writeJSON(w, http.StatusBadRequest, map[string]string{"error": code})
 }
 
-// resolvedBy names who resolved the case. The Cloudflare Access email wins
-// when present: it is the stronger identity (a named person, set by Cloudflare
-// after SSO; requests only reach the app through Cloudflare, see
-// RequireOrigin). Otherwise the logged-in session username is used.
+// resolvedBy names who resolved the case: the logged-in session user. Request
+// headers are never used for attribution, since the client can supply them.
 func resolvedBy(r *http.Request) string {
-	v := strings.TrimSpace(r.Header.Get(accessEmailHeader))
-	if v == "" {
-		v = sessionUser(r.Context())
-	}
+	v := sessionUser(r.Context())
 	if v == "" {
 		return defaultResolvedBy
 	}

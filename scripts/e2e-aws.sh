@@ -107,7 +107,7 @@ if [ -n "${AGENT_PASSWORD:-}" ]; then
   code="$(cf_curl -o /dev/null -w '%{http_code}' -c "$jar" -H 'Sec-Fetch-Site: same-origin' \
     --data-urlencode "username=${AGENT_USERNAME:-agent}" --data-urlencode "password=$AGENT_PASSWORD" "$base/agent/login")"
   [ "$code" = 303 ] || fail "login: expected 303, got $code"
-  code="$(cf_curl -o "$tmp/resolve.json" -w '%{http_code}' -X POST -b "$jar" -H 'Content-Type: application/json' \
+  code="$(cf_curl -o "$tmp/resolve.json" -w '%{http_code}' -X POST -b "$jar" -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' \
     -d '{"resolution":"e2e-aws: automated test"}' "$base/v1/agent/cases/$id/resolve")"
   [ "$code" = 200 ] || fail "resolve: expected 200, got $code: $(cat "$tmp/resolve.json")"
   st="$(case_status)"

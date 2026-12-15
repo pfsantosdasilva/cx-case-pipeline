@@ -18,6 +18,8 @@ import (
 	"github.com/PaulinhoEletron/cx-case-pipeline/internal/store/memory"
 )
 
+const testSID = "test-session"
+
 const testPassword = "correct horse battery"
 
 var (
@@ -26,7 +28,7 @@ var (
 	testHashVal  string
 	fixedNow     = time.Unix(1_800_000_000, 0)
 	discardLog   = slog.New(slog.NewJSONHandler(io.Discard, nil))
-	sessionValue = agentauth.Sign(testKey, "agent", fixedNow.Add(time.Hour))
+	sessionValue = agentauth.Sign(testKey, "agent", testSID, fixedNow.Add(time.Hour))
 )
 
 func testHash(t testing.TB) string {
@@ -41,8 +43,16 @@ func testHash(t testing.TB) string {
 	return testHashVal
 }
 
+// testSessions holds the session that sessionValue refers to.
+func testSessions() agentauth.Store {
+	m := &agentauth.MemoryStore{}
+	_ = m.Put(context.Background(), testSID, fixedNow.Add(time.Hour))
+	return m
+}
+
 func testAgent(t testing.TB) *AgentAuth {
 	return &AgentAuth{
+		Sessions: testSessions(),
 		Username: "agent", PasswordHash: testHash(t), SessionKey: testKey,
 		Limiter: &ratelimit.Memory{Limit: 5, Window: time.Minute, Now: func() time.Time { return fixedNow }},
 		Now:     func() time.Time { return fixedNow },
@@ -53,7 +63,7 @@ func testAgent(t testing.TB) *AgentAuth {
 // session cookie to every request, so handler tests need not log in.
 func newAuthed(o Options) http.Handler {
 	o.Agent = &AgentAuth{
-		Username: "agent", PasswordHash: "x", SessionKey: testKey,
+		Username: "agent", PasswordHash: "x", SessionKey: testKey, Sessions: testSessions(),
 		Now: func() time.Time { return fixedNow },
 	}
 	if o.Logger == nil {
@@ -62,6 +72,9 @@ func newAuthed(o Options) http.Handler {
 	h := New(o)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: agentauth.CookieName, Value: sessionValue}) //nolint:gosec // test request cookie
+		if r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "" {
+			r.Header.Set("Sec-Fetch-Site", "same-origin") // a browser's own request
+		}
 		h.ServeHTTP(w, r)
 	})
 }
@@ -84,13 +97,11 @@ func loginForm(user, pass string) string {
 	return url.Values{"username": {user}, "password": {pass}}.Encode()
 }
 
-var formHdr = map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+var formHdr = map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"}
 
 func withHdr(extra map[string]string) map[string]string {
-	m := map[string]string{}
-	for k, v := range formHdr {
-		m[k] = v
-	}
+	// only the content type: each case sets its own Origin/Sec-Fetch-Site
+	m := map[string]string{"Content-Type": formHdr["Content-Type"]}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -99,8 +110,9 @@ func withHdr(extra map[string]string) map[string]string {
 
 func TestRequireSession(t *testing.T) {
 	h := authAPI(testAgent(t))
-	expired := agentauth.Sign(testKey, "agent", fixedNow.Add(-time.Second))
-	wrongKey := agentauth.Sign([]byte("another-key-another-key-another-"), "agent", fixedNow.Add(time.Hour))
+	expired := agentauth.Sign(testKey, "agent", testSID, fixedNow.Add(-time.Second))
+	unknownSID := agentauth.Sign(testKey, "agent", "no-such-session", fixedNow.Add(time.Hour))
+	wrongKey := agentauth.Sign([]byte("another-key-another-key-another-"), "agent", testSID, fixedNow.Add(time.Hour))
 	tests := []struct {
 		name, path, cookie string
 		code               int
@@ -110,6 +122,7 @@ func TestRequireSession(t *testing.T) {
 		{"page tampered", "/agent/", sessionValue + "x", http.StatusFound, "/agent/login"},
 		{"page expired", "/agent/", expired, http.StatusFound, "/agent/login"},
 		{"page wrong key", "/agent/app.js", wrongKey, http.StatusFound, "/agent/login"},
+		{"api unknown session", "/v1/agent/cases", unknownSID, http.StatusUnauthorized, ""},
 		{"api no cookie", "/v1/agent/cases", "", http.StatusUnauthorized, ""},
 		{"api tampered", "/v1/agent/cases", "x" + sessionValue, http.StatusUnauthorized, ""},
 		{"api expired", "/v1/agent/cases", expired, http.StatusUnauthorized, ""},
@@ -164,11 +177,12 @@ func TestLogin(t *testing.T) {
 		code             int
 		cookie           bool
 	}{
-		{"ok", "agent", testPassword, nil, http.StatusSeeOther, true},
+		{"ok", "agent", testPassword, map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusSeeOther, true},
+		{"no origin headers", "agent", testPassword, nil, http.StatusForbidden, false},
 		{"same origin", "agent", testPassword, map[string]string{"Origin": "http://example.com"}, http.StatusSeeOther, true},
-		{"wrong password", "agent", "nope", nil, http.StatusUnauthorized, false},
-		{"wrong user", "root", testPassword, nil, http.StatusUnauthorized, false},
-		{"empty", "", "", nil, http.StatusUnauthorized, false},
+		{"wrong password", "agent", "nope", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusUnauthorized, false},
+		{"wrong user", "root", testPassword, map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusUnauthorized, false},
+		{"empty", "", "", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusUnauthorized, false},
 		{"cross origin", "agent", testPassword, map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden, false},
 		{"origin null", "agent", testPassword, map[string]string{"Origin": "null"}, http.StatusForbidden, false},
 		// A browser's own form POST under Referrer-Policy no-referrer.
@@ -191,7 +205,7 @@ func TestLogin(t *testing.T) {
 			}
 			if tt.cookie {
 				c := cs[0]
-				user, ok := agentauth.Parse(testKey, c.Value, fixedNow)
+				user, _, ok := agentauth.Parse(testKey, c.Value, fixedNow)
 				if c.Name != agentauth.CookieName || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || !ok || user != "agent" {
 					t.Fatalf("bad cookie %+v (user=%q ok=%v)", c, user, ok)
 				}
@@ -231,7 +245,7 @@ func TestLoginRateLimit(t *testing.T) {
 		t.Fatalf("code = %d retry-after = %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 	// Another visitor is not affected.
-	hdr := withHdr(map[string]string{"CF-Connecting-IP": "203.0.113.9"})
+	hdr := withHdr(map[string]string{"CF-Connecting-IP": "203.0.113.9", "Sec-Fetch-Site": "same-origin"})
 	if rec := do(h, http.MethodPost, "/agent/login", hdr, loginForm("agent", testPassword)); rec.Code != http.StatusSeeOther {
 		t.Fatalf("other visitor: code = %d", rec.Code)
 	}
@@ -239,7 +253,7 @@ func TestLoginRateLimit(t *testing.T) {
 
 func TestLogout(t *testing.T) {
 	h := authAPI(testAgent(t))
-	rec := do(h, http.MethodPost, "/agent/logout", nil, "")
+	rec := do(h, http.MethodPost, "/agent/logout", map[string]string{"Sec-Fetch-Site": "same-origin"}, "")
 	cs := rec.Result().Cookies()
 	if rec.Code != http.StatusSeeOther || len(cs) != 1 || cs[0].MaxAge >= 0 || cs[0].Value != "" {
 		t.Fatalf("code = %d cookies = %+v", rec.Code, cs)
@@ -257,11 +271,11 @@ func TestResolveCrossOriginRejected(t *testing.T) {
 	}
 }
 
-func TestResolvedByPrecedence(t *testing.T) {
+func TestResolvedByIgnoresHeader(t *testing.T) {
 	req := func(email, session string) *http.Request {
 		r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		if email != "" {
-			r.Header.Set(accessEmailHeader, email)
+			r.Header.Set("Cf-Access-Authenticated-User-Email", email)
 		}
 		if session != "" {
 			r = r.WithContext(contextWithSession(r.Context(), session))
@@ -269,14 +283,69 @@ func TestResolvedByPrecedence(t *testing.T) {
 		return r
 	}
 	tests := []struct{ name, email, session, want string }{
-		{"access email wins", "a@example.com", "agent", "a@example.com"},
+		{"header ignored", "a@example.com", "agent", "agent"},
 		{"session user", "", "alice", "alice"},
+		{"header without session", "a@example.com", "", "agent"},
 		{"default", "", "", "agent"},
 	}
 	for _, tt := range tests {
 		if got := resolvedBy(req(tt.email, tt.session)); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		hdr    map[string]string
+		want   bool
+	}{
+		{"get without headers", http.MethodGet, nil, true},
+		{"post no headers", http.MethodPost, nil, false},
+		{"post origin null only", http.MethodPost, map[string]string{"Origin": "null"}, false},
+		{"origin null + same-origin", http.MethodPost, map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}, true},
+		{"none", http.MethodPost, map[string]string{"Sec-Fetch-Site": "none"}, true},
+		{"cross-site", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site"}, false},
+		{"same-site", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-site"}, false},
+		{"origin match no fetch site", http.MethodPost, map[string]string{"Origin": "http://example.com"}, true},
+		{"origin mismatch", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(context.Background(), tt.method, "/agent/login", nil)
+			for k, v := range tt.hdr {
+				r.Header.Set(k, v)
+			}
+			if got := sameOrigin(r); got != tt.want {
+				t.Fatalf("sameOrigin = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLogoutRevokesSession(t *testing.T) {
+	agent := testAgent(t)
+	h := authAPI(agent)
+	rec := do(h, http.MethodPost, "/agent/login", formHdr, loginForm("agent", testPassword))
+	cs := rec.Result().Cookies()
+	if rec.Code != http.StatusSeeOther || len(cs) != 1 {
+		t.Fatalf("login: code = %d cookies = %v", rec.Code, cs)
+	}
+	cookie := map[string]string{"Cookie": agentauth.CookieName + "=" + cs[0].Value, "Sec-Fetch-Site": "same-origin"}
+	if rec := do(h, http.MethodGet, "/v1/agent/cases", cookie, ""); rec.Code != http.StatusOK {
+		t.Fatalf("before logout: code = %d", rec.Code)
+	}
+	if rec := do(h, http.MethodPost, "/agent/logout", cookie, ""); rec.Code != http.StatusSeeOther {
+		t.Fatalf("logout: code = %d", rec.Code)
+	}
+	// the copied cookie is still correctly signed and unexpired, but revoked
+	if rec := do(h, http.MethodGet, "/v1/agent/cases", cookie, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("api after logout: code = %d", rec.Code)
+	}
+	if rec := do(h, http.MethodGet, "/agent/", cookie, ""); rec.Code != http.StatusFound {
+		t.Fatalf("page after logout: code = %d", rec.Code)
 	}
 }
 
@@ -294,7 +363,7 @@ func TestFailedLoginLogsNoUsernameOrIP(t *testing.T) {
 	a.Limiter = kl
 	a.ClientSalt = []byte("test-salt")
 	h := New(Options{Cases: memory.New(), Agent: a, Logger: slog.New(slog.NewJSONHandler(&buf, nil))})
-	hdr := withHdr(map[string]string{"CF-Connecting-IP": "203.0.113.77"})
+	hdr := withHdr(map[string]string{"CF-Connecting-IP": "203.0.113.77", "Sec-Fetch-Site": "same-origin"})
 	rec := do(h, http.MethodPost, "/agent/login", hdr, loginForm("someone@example.test", "wrong-pass"))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("code = %d", rec.Code)
