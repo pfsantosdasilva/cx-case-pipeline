@@ -27,3 +27,19 @@ func TestMemoryWindow(t *testing.T) {
 		t.Fatal("new window denied")
 	}
 }
+
+func TestPrefixedIsolatesKeys(t *testing.T) {
+	base := &Memory{Limit: 1, Window: time.Hour}
+	a := Prefixed{Next: base, Prefix: "a:"}
+	b := Prefixed{Next: base, Prefix: "b:"}
+	ctx := context.Background()
+	if ok, _, _ := a.Allow(ctx, "k"); !ok {
+		t.Fatal("a first denied")
+	}
+	if ok, _, _ := a.Allow(ctx, "k"); ok {
+		t.Fatal("a second allowed")
+	}
+	if ok, _, _ := b.Allow(ctx, "k"); !ok {
+		t.Fatal("b shares a's counter")
+	}
+}

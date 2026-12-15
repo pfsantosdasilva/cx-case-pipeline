@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -261,4 +262,75 @@ func TestFormLimiterGetsClientKeyNotIP(t *testing.T) {
 	if len(l.keys) != 1 || len(l.keys[0]) != 32 || strings.Contains(l.keys[0], "192.0.2.1") {
 		t.Fatalf("limiter keys %v", l.keys)
 	}
+}
+
+func newCappedEnv(visitorLimit, dailyCap int) *formEnv {
+	e := newFormEnv(visitorLimit)
+	now := time.Unix(1_800_000_000, 0)
+	e.h.DailyCap = &ratelimit.Memory{Limit: dailyCap, Window: 24 * time.Hour, Now: func() time.Time { return now }}
+	return e
+}
+
+func TestFormDailyCap(t *testing.T) {
+	t.Run("cap reached answers 429 with Retry-After", func(t *testing.T) {
+		e := newCappedEnv(10, 2)
+		for i, ip := range []string{"198.51.100.1", "198.51.100.2"} {
+			if rec := e.post(goodForm, map[string]string{"CF-Connecting-IP": ip}); rec.Code != http.StatusCreated {
+				t.Fatalf("post %d code %d", i, rec.Code)
+			}
+		}
+		rec := e.post(goodForm, map[string]string{"CF-Connecting-IP": "198.51.100.3"})
+		if rec.Code != http.StatusTooManyRequests || errCode(t, rec) != "daily_limit" {
+			t.Fatalf("code %d body %s", rec.Code, rec.Body)
+		}
+		secs, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+		if err != nil || secs < 1 || secs > 86401 {
+			t.Fatalf("retry-after %q", rec.Header().Get("Retry-After"))
+		}
+		if e.q.count() != 2 {
+			t.Fatalf("enqueued %d, want 2", e.q.count())
+		}
+	})
+	t.Run("invalid bodies do not count", func(t *testing.T) {
+		e := newCappedEnv(10, 1)
+		for i := 0; i < 3; i++ {
+			if rec := e.post(`{"subject":"s"}`, nil); rec.Code != http.StatusBadRequest {
+				t.Fatalf("invalid code %d", rec.Code)
+			}
+		}
+		if rec := e.post(goodForm, nil); rec.Code != http.StatusCreated {
+			t.Fatalf("valid after invalid: %d", rec.Code)
+		}
+	})
+	t.Run("per-visitor limit applies first and does not burn the cap", func(t *testing.T) {
+		e := newCappedEnv(1, 2)
+		if rec := e.post(goodForm, nil); rec.Code != http.StatusCreated {
+			t.Fatalf("first %d", rec.Code)
+		}
+		rec := e.post(goodForm, nil)
+		if rec.Code != http.StatusTooManyRequests || errCode(t, rec) != "rate_limited" {
+			t.Fatalf("second %d %s", rec.Code, rec.Body)
+		}
+		// One cap slot is still free for another visitor.
+		if rec := e.post(goodForm, map[string]string{"CF-Connecting-IP": "198.51.100.9"}); rec.Code != http.StatusCreated {
+			t.Fatalf("other visitor %d", rec.Code)
+		}
+	})
+	t.Run("cap store error fails closed", func(t *testing.T) {
+		e := newCappedEnv(10, 2)
+		e.h.DailyCap = failLimiter{}
+		if rec := e.post(goodForm, nil); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("code %d", rec.Code)
+		}
+		if e.q.count() != 0 {
+			t.Fatal("must not enqueue")
+		}
+	})
+}
+
+func errCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	m, _ := decode(t, rec)["error"].(map[string]any)
+	code, _ := m["code"].(string)
+	return code
 }
