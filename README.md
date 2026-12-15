@@ -79,6 +79,7 @@ Decisions are recorded in [docs/adr](docs/adr).
 - The API is reachable only through Cloudflare (origin header, `execute-api` disabled), and the agent pages sit
   behind Cloudflare Access ([ADR 0005](docs/adr/0005-cloudflare-front-door.md)).
 - Secrets are in SSM Parameter Store, never in Terraform state or in the repository.
+- Threat model, safeguards, findings from the pre-launch review and accepted risks: [SECURITY.md](SECURITY.md).
 
 ## Cost
 

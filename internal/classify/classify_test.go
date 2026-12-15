@@ -118,3 +118,18 @@ func TestFakeWithTools(t *testing.T) {
 		})
 	}
 }
+
+// Rejected model values must not reach the error (and so the logs): they can
+// echo case text.
+func TestValidateDoesNotEchoModelValues(t *testing.T) {
+	const leak = "customer-text-should-not-appear"
+	for _, r := range []Result{
+		{Category: leak, Urgency: "low", Confidence: 0.5},
+		{Category: CategoryOther, Urgency: leak, Confidence: 0.5},
+	} {
+		err := r.Validate()
+		if err == nil || strings.Contains(err.Error(), leak) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+}

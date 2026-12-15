@@ -9,7 +9,6 @@ dist/
 *.tfstate*
 *.tfplan
 
-# local copies of shared docs/briefs (project SECURITY.md added in milestone 9)
-SECURITY.md
+# local copies of shared briefs
 *.txt
 coverage.out
