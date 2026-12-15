@@ -26,6 +26,9 @@ import (
 // MaxFormBodyBytes caps the web form request body.
 const MaxFormBodyBytes = 16 << 10
 
+// DailyCapKey is the limiter key of the global form cap.
+const DailyCapKey = "form:daily"
+
 // HeaderIdempotencyKey is the optional idempotency header of the form.
 const HeaderIdempotencyKey = "Idempotency-Key"
 
@@ -36,6 +39,11 @@ type FormHandler struct {
 	Repo    cases.Repository
 	Queue   Enqueuer
 	Limiter ratelimit.Limiter
+	// DailyCap, when set, caps all form submissions across visitors per UTC
+	// day (use a 24 h window). It is checked after the per-visitor limit and
+	// after validation, so invalid bodies never burn it; an idempotent replay
+	// of an existing case still counts (it is only known after the store call).
+	DailyCap ratelimit.Limiter
 	// ClientSalt keys ClientKey; the raw IP is never stored or logged.
 	ClientSalt []byte
 	Now        cases.Clock   // default time.Now
@@ -163,6 +171,21 @@ func (h *FormHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusBadRequest, "validation_failed", "Invalid case", strings.Split(err.Error(), "\n")...)
 		return
+	}
+
+	if h.DailyCap != nil {
+		capOK, capRetry, err := h.DailyCap.Allow(ctx, DailyCapKey)
+		if err != nil {
+			log.Error("daily cap check failed", "error", err.Error())
+			fail(w, http.StatusServiceUnavailable, "unavailable", "Temporarily unavailable, retry")
+			return
+		}
+		if !capOK {
+			log.Warn("form daily cap reached", "client", client)
+			w.Header().Set("Retry-After", strconv.Itoa(int(capRetry.Seconds())+1))
+			fail(w, http.StatusTooManyRequests, "daily_limit", "Daily submission limit reached, try again tomorrow")
+			return
+		}
 	}
 
 	res, ok := store(ctx, w, h.Repo, h.Queue, log, c)

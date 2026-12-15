@@ -8,6 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/intake"
+	"github.com/PaulinhoEletron/cx-case-pipeline/internal/ratelimit"
 )
 
 func TestLimiterConcurrent(t *testing.T) {
@@ -86,5 +89,52 @@ func TestDailyQuotaConcurrent(t *testing.T) {
 	wg.Wait()
 	if allowed.Load() != 3 {
 		t.Fatalf("allowed %d, want 3", allowed.Load())
+	}
+}
+
+// Login and form limits share one table: the same client key must not share a counter.
+func TestLoginAndFormKeysIndependent(t *testing.T) {
+	db := client(t)
+	table := tempTable(t, db)
+	form := NewLimiter(db, table, 1, time.Hour)
+	login := ratelimit.Prefixed{Next: NewLimiter(db, table, 1, time.Hour), Prefix: "login:"}
+	ctx := context.Background()
+	if ok, _, err := form.Allow(ctx, "client-x"); err != nil || !ok {
+		t.Fatalf("form first: %v %v", ok, err)
+	}
+	if ok, _, err := login.Allow(ctx, "client-x"); err != nil || !ok {
+		t.Fatalf("login shares the form counter: %v %v", ok, err)
+	}
+	if ok, _, _ := form.Allow(ctx, "client-x"); ok {
+		t.Fatal("form second allowed")
+	}
+	if ok, _, _ := login.Allow(ctx, "client-x"); ok {
+		t.Fatal("login second allowed")
+	}
+}
+
+func TestFormDailyCapConcurrent(t *testing.T) {
+	db := client(t)
+	table := tempTable(t, db)
+	l := NewLimiter(db, table, 4, 24*time.Hour)
+	ctx := context.Background()
+	var allowed atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, retry, err := l.Allow(ctx, intake.DailyCapKey); err != nil {
+				t.Error(err)
+			} else if ok {
+				allowed.Add(1)
+			} else if retry <= 0 || retry > 24*time.Hour {
+				t.Errorf("retry-after %v", retry)
+			}
+		}()
+	}
+	wg.Wait()
+	if allowed.Load() != 4 {
+		t.Fatalf("allowed %d, want 4", allowed.Load())
 	}
 }

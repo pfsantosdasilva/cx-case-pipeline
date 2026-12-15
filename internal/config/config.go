@@ -54,6 +54,11 @@ type Config struct {
 	// FormRateLimit submissions are allowed per visitor per FormRateWindow.
 	FormRateLimit  int
 	FormRateWindow time.Duration
+	// FormDailyCap is the global cap on cases created through the form per UTC day.
+	FormDailyCap int
+	// LoginRateLimit attempts are allowed per visitor per LoginRateWindow.
+	LoginRateLimit  int
+	LoginRateWindow time.Duration
 
 	// Worker only: classifier provider and daily denial-of-wallet caps.
 	LLMProvider         string // "fake" | "bedrock"
@@ -83,6 +88,18 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil || window < time.Second {
 		errs = append(errs, errors.New("FORM_RATE_WINDOW must be a duration >= 1s, e.g. 10m"))
 	}
+	dailyCap, err := strconv.Atoi(get("FORM_DAILY_CAP", "200"))
+	if err != nil || dailyCap < 1 {
+		errs = append(errs, errors.New("FORM_DAILY_CAP must be an integer >= 1"))
+	}
+	loginLimit, err := strconv.Atoi(get("LOGIN_RATE_LIMIT", "5"))
+	if err != nil || loginLimit < 1 {
+		errs = append(errs, errors.New("LOGIN_RATE_LIMIT must be an integer >= 1"))
+	}
+	loginWindow, err := time.ParseDuration(get("LOGIN_RATE_WINDOW", "1m"))
+	if err != nil || loginWindow < time.Second {
+		errs = append(errs, errors.New("LOGIN_RATE_WINDOW must be a duration >= 1s, e.g. 1m"))
+	}
 	c := Config{
 		HTTPAddr:         get("HTTP_ADDR", ":8080"),
 		Region:           get("AWS_REGION", "us-east-1"),
@@ -99,6 +116,9 @@ func Load(getenv func(string) string) (Config, error) {
 		OriginAuthParam:    get("ORIGIN_AUTH_PARAM", ""),
 		FormRateLimit:      limit,
 		FormRateWindow:     window,
+		FormDailyCap:       dailyCap,
+		LoginRateLimit:     loginLimit,
+		LoginRateWindow:    loginWindow,
 
 		AgentUsername:          get("AGENT_USERNAME", "agent"),
 		AgentPasswordHash:      get("AGENT_PASSWORD_HASH", ""),

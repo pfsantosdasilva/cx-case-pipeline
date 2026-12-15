@@ -58,3 +58,17 @@ func (m *Memory) Allow(_ context.Context, key string) (bool, time.Duration, erro
 	m.windows[key] = e
 	return true, 0, nil
 }
+
+// Prefixed namespaces every key of Next with Prefix, so two limits that share
+// one store (one DynamoDB table) never share a counter.
+type Prefixed struct {
+	Next   Limiter
+	Prefix string
+}
+
+var _ Limiter = Prefixed{}
+
+// Allow implements Limiter.
+func (p Prefixed) Allow(ctx context.Context, key string) (bool, time.Duration, error) {
+	return p.Next.Allow(ctx, p.Prefix+key)
+}
