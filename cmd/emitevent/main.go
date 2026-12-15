@@ -61,7 +61,18 @@ func run(args []string) error {
 	if cfg.SQSEndpoint == "" {
 		return errors.New("SQS_ENDPOINT is empty: refusing to run against real AWS")
 	}
-	detail, err := contracts.FS.ReadFile("events/samples/" + name + ".json")
+	sample, err := contracts.FS.ReadFile("events/samples/" + name + ".json")
+	if err != nil {
+		return err
+	}
+	// The pipeline keys cases on detail.event_id, so the id goes there too:
+	// a fresh id makes a new case, ID=<id> repeats one.
+	var fields map[string]any
+	if err := json.Unmarshal(sample, &fields); err != nil {
+		return err
+	}
+	fields["event_id"] = id
+	detail, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

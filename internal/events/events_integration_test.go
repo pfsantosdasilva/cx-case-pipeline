@@ -4,9 +4,11 @@ package events
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +44,8 @@ func TestIncidentEventCreatesOneCaseAgainstComposeStack(t *testing.T) {
 	h := &Handler{Repo: repo, Queue: sqsqueue.New(cl.SQS, "cases"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 	id := fmt.Sprintf("evt-it-%d", time.Now().UnixNano())
-	body := envelope(t, id, "cx.incident-service", IncidentDetected, sample(t, "incident.detected"))
+	detail := json.RawMessage(strings.Replace(string(sample(t, "incident.detected")), `"evt-0001"`, `"`+id+`"`, 1))
+	body := envelope(t, id, "cx.incident-service", IncidentDetected, detail)
 	// The same event delivered twice, as SQS may do.
 	qurl, err := cl.SQS.GetQueueUrl(ctx, &awssqs.GetQueueUrlInput{QueueName: aws.String("events")})
 	if err != nil {

@@ -65,7 +65,8 @@ func TestMap(t *testing.T) {
 		{"unknown detail-type", envelope(t, "e3", "cx.case-pipeline", "case.resolved", inc), "unknown detail-type", nil},
 		{"wrong source", envelope(t, "e4", "evil.source", IncidentDetected, inc), "unexpected source", nil},
 		{"schema-invalid detail", envelope(t, "e5", "cx.incident-service", IncidentDetected, badDetail), "invalid event", nil},
-		{"missing id", envelope(t, "", "cx.incident-service", IncidentDetected, inc), "missing id", nil},
+		{"blank event_id", envelope(t, "e6", "cx.chat-handoff", HandoffRequested, json.RawMessage(
+			`{"event_id":"  ","conversation_id":"c","account_id":"A","message":"m","requested_at":"2026-12-08T10:05:00Z"}`)), "missing event_id", nil},
 		{"not json", "nope", "not a JSON envelope", nil},
 	}
 	for _, tc := range tests {
@@ -82,6 +83,27 @@ func TestMap(t *testing.T) {
 			}
 			tc.check(t, c)
 		})
+	}
+}
+
+// A producer re-sending the same fact gets a new envelope id from EventBridge
+// but keeps detail.event_id: it must map to the same case.
+func TestMapCaseIDFromDetailEventID(t *testing.T) {
+	inc := sample(t, "incident.detected")
+	other := json.RawMessage(strings.Replace(string(inc), `"evt-0001"`, `"evt-other"`, 1))
+	id := func(envID string, detail json.RawMessage) string {
+		t.Helper()
+		c, err := Map([]byte(envelope(t, envID, "cx.incident-service", IncidentDetected, detail)), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	if a, b := id("envelope-1", inc), id("envelope-2", inc); a != b {
+		t.Fatalf("same event_id, new envelope id: case %s != %s", a, b)
+	}
+	if a, b := id("envelope-1", inc), id("envelope-1", other); a == b {
+		t.Fatalf("different event_id mapped to the same case %s", a)
 	}
 }
 
