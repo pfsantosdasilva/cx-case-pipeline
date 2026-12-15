@@ -96,14 +96,13 @@ func (h *Handler) process(ctx context.Context, log *slog.Logger, m events.SQSMes
 var errInvalid = errors.New("invalid event")
 
 // Map validates an EventBridge envelope and builds the case it stands for.
-// The case ID derives from the envelope id, so redelivery maps to the same case.
+// The case ID derives from detail.event_id, which producers keep stable for
+// the same fact. The envelope id is not used: EventBridge assigns a new one on
+// every PutEvents call, so a producer retry would otherwise open a second case.
 func Map(body []byte, now cases.Clock) (cases.Case, error) {
 	var env Envelope
 	if err := json.Unmarshal(body, &env); err != nil {
 		return cases.Case{}, fmt.Errorf("%w: not a JSON envelope: %w", errInvalid, err)
-	}
-	if strings.TrimSpace(env.ID) == "" {
-		return cases.Case{}, fmt.Errorf("%w: missing id", errInvalid)
 	}
 	want, known := sources[env.DetailType]
 	if !known {
@@ -115,11 +114,20 @@ func Map(body []byte, now cases.Clock) (cases.Case, error) {
 	if err := contracts.Validate(env.DetailType, env.Detail); err != nil {
 		return cases.Case{}, fmt.Errorf("%w: %w", errInvalid, err)
 	}
+	var key struct {
+		EventID string `json:"event_id"`
+	}
+	if err := json.Unmarshal(env.Detail, &key); err != nil {
+		return cases.Case{}, fmt.Errorf("%w: %w", errInvalid, err)
+	}
+	if strings.TrimSpace(key.EventID) == "" {
+		return cases.Case{}, fmt.Errorf("%w: missing event_id", errInvalid)
+	}
 	if now == nil {
 		now = time.Now
 	}
 	in := cases.NewInput{
-		ID:     cases.DeterministicID(cases.SourceEvent, env.DetailType+":"+env.ID),
+		ID:     cases.DeterministicID(cases.SourceEvent, env.DetailType+":"+key.EventID),
 		Source: cases.SourceEvent,
 	}
 	switch env.DetailType {
