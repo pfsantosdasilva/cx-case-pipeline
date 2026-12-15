@@ -28,6 +28,9 @@ type AgentAuth struct {
 	SessionKey   []byte // HMAC key, at least agentauth.MinKeyLen bytes
 	// InsecureCookie drops the Secure flag so login works over local http.
 	InsecureCookie bool
+	// Sessions holds the server-side session records; without it the agent
+	// routes fail closed with 503.
+	Sessions agentauth.Store
 	// Limiter bounds login attempts per visitor.
 	Limiter ratelimit.Limiter
 	// ClientSalt keys intake.ClientKey (rate-limit key and log field).
@@ -36,7 +39,7 @@ type AgentAuth struct {
 }
 
 func (c *AgentAuth) ready() bool {
-	return c != nil && c.Username != "" && c.PasswordHash != "" && len(c.SessionKey) >= agentauth.MinKeyLen
+	return c != nil && c.Username != "" && c.PasswordHash != "" && len(c.SessionKey) >= agentauth.MinKeyLen && c.Sessions != nil
 }
 
 func (c *AgentAuth) now() time.Time {
@@ -76,9 +79,17 @@ func (a *api) require(page bool, next http.Handler) http.Handler {
 			return
 		}
 		if ck, err := r.Cookie(agentauth.CookieName); err == nil {
-			if user, ok := agentauth.Parse(cfg.SessionKey, ck.Value, cfg.now()); ok {
-				next.ServeHTTP(w, r.WithContext(contextWithSession(r.Context(), user)))
-				return
+			if user, sid, ok := agentauth.Parse(cfg.SessionKey, ck.Value, cfg.now()); ok {
+				live, err := cfg.Sessions.Exists(r.Context(), sid, cfg.now())
+				if err != nil {
+					a.opts.Logger.Error("session lookup failed", "error", err.Error())
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+					return
+				}
+				if live {
+					next.ServeHTTP(w, r.WithContext(contextWithSession(r.Context(), user)))
+					return
+				}
 			}
 		}
 		if page {
@@ -93,7 +104,8 @@ func (a *api) require(page bool, next http.Handler) http.Handler {
 // Sec-Fetch-Site are trusted on it alone: our pages use Referrer-Policy
 // no-referrer, under which a same-origin form POST carries "Origin: null", so
 // the Origin header cannot tell our own login form from a forged one. Other
-// clients fall back to the Origin host check. SameSite=Strict covers the rest.
+// clients fall back to the Origin host check. A request with neither header is
+// refused (fail closed); SameSite=Strict is a second layer.
 func sameOrigin(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
@@ -104,7 +116,7 @@ func sameOrigin(r *http.Request) bool {
 	}
 	o := r.Header.Get("Origin")
 	if o == "" {
-		return true
+		return false
 	}
 	u, err := url.Parse(o)
 	return err == nil && u.Host == r.Host
@@ -159,8 +171,17 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := cfg.now().Add(agentauth.SessionTTL)
+	sid, err := agentauth.NewID()
+	if err == nil {
+		err = cfg.Sessions.Put(r.Context(), sid, exp)
+	}
+	if err != nil {
+		a.opts.Logger.Error("session create failed", "error", err.Error())
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+		return
+	}
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is only off for local http (AGENT_INSECURE_COOKIE)
-		Name: agentauth.CookieName, Value: agentauth.Sign(cfg.SessionKey, cfg.Username, exp),
+		Name: agentauth.CookieName, Value: agentauth.Sign(cfg.SessionKey, cfg.Username, sid, exp),
 		Path: "/", Expires: exp, MaxAge: int(agentauth.SessionTTL.Seconds()),
 		HttpOnly: true, Secure: !cfg.InsecureCookie, SameSite: http.SameSiteStrictMode,
 	})
@@ -172,7 +193,21 @@ func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
-	insecure := a.opts.Agent != nil && a.opts.Agent.InsecureCookie
+	cfg := a.opts.Agent
+	// Revoke the session server-side first: clearing the cookie alone would
+	// leave a copied cookie valid until it expires.
+	if cfg.ready() {
+		if ck, err := r.Cookie(agentauth.CookieName); err == nil {
+			if _, sid, ok := agentauth.Parse(cfg.SessionKey, ck.Value, cfg.now()); ok {
+				if err := cfg.Sessions.Delete(r.Context(), sid); err != nil {
+					a.opts.Logger.Error("session revoke failed", "error", err.Error())
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+					return
+				}
+			}
+		}
+	}
+	insecure := cfg != nil && cfg.InsecureCookie
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is only off for local http (AGENT_INSECURE_COOKIE)
 		Name: agentauth.CookieName, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: !insecure, SameSite: http.SameSiteStrictMode,
