@@ -220,44 +220,27 @@ func TestResolveRejected(t *testing.T) {
 func TestResolveLimitsAccepted(t *testing.T) {
 	repo := memory.New()
 	c := seedAt(t, repo, cases.StatusHumanQueue)
-	// 2000 multibyte characters plus a long header must still fit the history entry
-	rec := postResolve(agentHandler(repo), c.ID, `{"resolution":"`+strings.Repeat("é", 2000)+`"}`,
-		map[string]string{accessEmailHeader: strings.Repeat("a", 300) + "@example.com"})
+	// 2000 multibyte characters must still fit the history entry
+	rec := postResolve(agentHandler(repo), c.ID, `{"resolution":"`+strings.Repeat("é", 2000)+`"}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("code = %d body = %s", rec.Code, rec.Body)
 	}
 	var v resolveView
 	_ = json.Unmarshal(rec.Body.Bytes(), &v)
-	if got := len(v.last("resolved").Data["resolved_by"]); got != maxResolvedByLength {
-		t.Fatalf("resolved_by length = %d", got)
+	if got := v.last("resolved").Data["resolved_by"]; got != "agent" {
+		t.Fatalf("resolved_by = %q", got)
 	}
 }
 
-func TestResolvedBy(t *testing.T) {
-	tests := []struct {
-		name, header, want string
-	}{
-		{"default", "", "agent"},
-		{"blank", "   ", "agent"},
-		{"email", "ana@example.com", "ana@example.com"},
-		{"trimmed", " ana@example.com ", "ana@example.com"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := memory.New()
-			c := seedAt(t, repo, cases.StatusHumanQueue)
-			hdr := map[string]string{}
-			if tt.header != "" {
-				hdr[accessEmailHeader] = tt.header
-			}
-			rec := postResolve(agentHandler(repo), c.ID, `{"resolution":"ok"}`, hdr)
-			var v resolveView
-			_ = json.Unmarshal(rec.Body.Bytes(), &v)
-			last := v.last("resolved")
-			if last.Data["resolved_by"] != tt.want || last.Actor != "agent:"+tt.want {
-				t.Fatalf("last = %+v", last)
-			}
-		})
+func TestResolvedByHeaderIgnored(t *testing.T) {
+	repo := memory.New()
+	c := seedAt(t, repo, cases.StatusHumanQueue)
+	rec := postResolve(agentHandler(repo), c.ID, `{"resolution":"ok"}`,
+		map[string]string{"Cf-Access-Authenticated-User-Email": "ana@example.com"})
+	var v resolveView
+	_ = json.Unmarshal(rec.Body.Bytes(), &v)
+	if last := v.last("resolved"); last.Data["resolved_by"] != "agent" || last.Actor != "agent:agent" {
+		t.Fatalf("last = %+v", last)
 	}
 }
 

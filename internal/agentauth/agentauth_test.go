@@ -1,6 +1,7 @@
 package agentauth
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestHashRejectsBadLength(t *testing.T) {
 func TestSignParse(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	now := time.Unix(1_800_000_000, 0)
-	good := Sign(key, "agent", now.Add(time.Hour))
+	good := Sign(key, "agent", "test-session", now.Add(time.Hour))
 	tests := []struct {
 		name, value string
 		key         []byte
@@ -76,10 +77,36 @@ func TestSignParse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			user, ok := Parse(tt.key, tt.value, tt.now)
-			if ok != tt.ok || (ok && user != "agent") {
-				t.Fatalf("Parse = %q, %v; want ok=%v", user, ok, tt.ok)
+			user, sid, ok := Parse(tt.key, tt.value, tt.now)
+			if ok != tt.ok || (ok && (user != "agent" || sid != "test-session")) {
+				t.Fatalf("Parse = %q, %q, %v; want ok=%v", user, sid, ok, tt.ok)
 			}
 		})
+	}
+}
+
+func TestMemoryStore(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	m := &MemoryStore{}
+	if ok, _ := m.Exists(ctx, "test-session", now); ok {
+		t.Fatal("unknown session exists")
+	}
+	_ = m.Put(ctx, "test-session", now.Add(time.Hour))
+	if ok, _ := m.Exists(ctx, "test-session", now); !ok {
+		t.Fatal("stored session missing")
+	}
+	if ok, _ := m.Exists(ctx, "test-session", now.Add(time.Hour)); ok {
+		t.Fatal("expired session exists")
+	}
+	_ = m.Delete(ctx, "test-session")
+	_ = m.Delete(ctx, "test-session") // idempotent
+	if ok, _ := m.Exists(ctx, "test-session", now); ok {
+		t.Fatal("deleted session exists")
+	}
+	a, _ := NewID()
+	b, _ := NewID()
+	if a == b || len(a) < 20 {
+		t.Fatalf("ids %q %q", a, b)
 	}
 }

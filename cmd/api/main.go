@@ -87,6 +87,7 @@ func run(logger *slog.Logger) error {
 			PasswordHash:   cfg.AgentPasswordHash,
 			SessionKey:     []byte(cfg.SessionKey),
 			InsecureCookie: cfg.AgentInsecureCookie,
+			Sessions:       dynamo.NewSessions(clients.DynamoDB, cfg.CasesTable),
 			Limiter:        &ratelimit.Memory{Limit: 5, Window: time.Minute},
 			ClientSalt:     clientSalt,
 		},
