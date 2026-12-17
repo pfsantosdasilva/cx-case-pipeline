@@ -33,3 +33,5 @@ label { display: block; margin-bottom: 4px; }
 .login input { width: 100%; font: inherit; padding: 6px 8px; }
 header form { margin: 0; }
 header button { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+header a:not(:first-child) { font-weight: 400; color: var(--accent); }
+form input:not([type="checkbox"]) { width: 100%; font: inherit; padding: 6px 8px; }

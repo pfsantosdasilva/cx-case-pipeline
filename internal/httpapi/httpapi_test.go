@@ -140,3 +140,35 @@ func TestFormRoute(t *testing.T) {
 		t.Fatalf("code = %d", rec.Code)
 	}
 }
+
+func TestPublicPageRoutes(t *testing.T) {
+	form := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusCreated) })
+	tests := []struct {
+		name   string
+		opts   Options
+		method string
+		path   string
+		code   int
+	}{
+		{"page", Options{Form: form}, http.MethodGet, "/", 200},
+		{"head", Options{Form: form}, http.MethodHead, "/", 200},
+		{"script", Options{Form: form}, http.MethodGet, "/public.js", 200},
+		{"style", Options{Form: form}, http.MethodGet, "/style.css", 200},
+		{"post root", Options{Form: form}, http.MethodPost, "/", 405},
+		{"unknown stays 404", Options{Form: form}, http.MethodGet, "/nope", 404},
+		{"no form, no page", Options{}, http.MethodGet, "/", 404},
+		{"no form, no script", Options{}, http.MethodGet, "/public.js", 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			SecurityHeaders(New(tt.opts)).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
+			if rec.Code != tt.code {
+				t.Fatalf("code = %d, want %d", rec.Code, tt.code)
+			}
+			if tt.code == 200 && !strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self'") {
+				t.Fatalf("csp = %q", rec.Header().Get("Content-Security-Policy"))
+			}
+		})
+	}
+}
