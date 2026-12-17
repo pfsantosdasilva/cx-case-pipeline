@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.21.26
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.64.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.75.1
-	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.56.0
+	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.56.1
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.54.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/aws/smithy-go v1.29.0
