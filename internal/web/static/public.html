@@ -13,6 +13,7 @@
 <h2>Support cases, triaged automatically</h2>
 <p>Submit a support case and the service classifies it with an Amazon Bedrock model that can only use read-only tools. Deterministic rules then decide what happens next: assign it to a team, pick a reply template, or place it in a human queue. Nothing is ever sent to the customer. If the model is unavailable, the case falls back to the human queue.</p>
 <p class="error" role="note"><strong>Demo: do not submit real or personal data.</strong> Cases are deleted about 24 hours after creation.</p>
+<p class="muted" role="note"><strong>AI classification is waiting for AWS.</strong> Amazon Bedrock is restricted on new AWS accounts until they build usage history, so for now every case on this demo goes to the human review queue after the classifier is tried. The fallback is part of the design: no case is lost.</p>
 </section>
 <form id="case-form" class="card" novalidate>
 <h2>New case</h2>
