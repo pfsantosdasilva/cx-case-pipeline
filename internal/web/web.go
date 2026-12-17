@@ -27,8 +27,21 @@ var routes = map[string]asset{
 	"/agent/style.css": {"static/style.css", "text/css; charset=utf-8"},
 }
 
+// publicRoutes is the public demo form page. "/" is matched exactly by the
+// caller (GET /{$}); this handler is only wired to the listed paths.
+var publicRoutes = map[string]asset{
+	"/":          {"static/public.html", "text/html; charset=utf-8"},
+	"/public.js": {"static/public.js", "text/javascript; charset=utf-8"},
+	"/style.css": {"static/style.css", "text/css; charset=utf-8"},
+}
+
 // Handler serves the dashboard under /agent/.
-func Handler() http.Handler {
+func Handler() http.Handler { return serve(routes) }
+
+// PublicHandler serves the public form page at / with its script and style.
+func PublicHandler() http.Handler { return serve(publicRoutes) }
+
+func serve(routes map[string]asset) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, ok := routes[r.URL.Path]
 		if !ok {

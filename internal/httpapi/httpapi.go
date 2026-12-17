@@ -71,6 +71,10 @@ func New(opts Options) http.Handler {
 	}
 	if opts.Form != nil {
 		mux.Handle("POST /v1/cases", opts.Form)
+		pub := web.PublicHandler()
+		mux.Handle("GET /{$}", pub) // exact match, not a catch-all; GET also routes HEAD
+		mux.Handle("GET /public.js", pub)
+		mux.Handle("GET /style.css", pub)
 	}
 	if opts.Cases != nil {
 		// Cloudflare Access sits in front in production; the session login

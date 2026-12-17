@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CX case pipeline demo</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><span>CX case pipeline</span><a href="https://github.com/pfsantosdasilva/cx-case-pipeline">Source on GitHub</a></header>
+<main>
+<section class="card">
+<h2>Support cases, triaged automatically</h2>
+<p>Submit a support case and the service classifies it with an Amazon Bedrock model that can only use read-only tools. Deterministic rules then decide what happens next: assign it to a team, pick a reply template, or place it in a human queue. Nothing is ever sent to the customer. If the model is unavailable, the case falls back to the human queue.</p>
+<p class="error" role="note"><strong>Demo: do not submit real or personal data.</strong> Cases are deleted about 24 hours after creation.</p>
+</section>
+<form id="case-form" class="card" novalidate>
+<h2>New case</h2>
+<p><label for="subject">Subject</label><input id="subject" name="subject" required maxlength="200"></p>
+<p><label for="body">Message</label><textarea id="body" name="body" required maxlength="5000" rows="6"></textarea></p>
+<p><label for="email">Email (use a fake address, e.g. demo@example.com)</label><input id="email" name="email" type="email" required maxlength="254"></p>
+<p><button type="submit" class="primary" id="submit">Submit case</button></p>
+<p id="result" role="status" aria-live="polite"></p>
+</form>
+</main>
+<script src="/public.js"></script>
+</body>
+</html>
