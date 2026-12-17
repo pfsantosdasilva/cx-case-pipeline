@@ -91,6 +91,22 @@ no VPC, NAT gateway, load balancer or always-on compute ([ADR 0001](docs/adr/000
 At demo traffic (a few hundred cases a month) these services stay at or near their free tiers, and the daily
 model quotas cap the Bedrock spend whatever the traffic. Cloudflare is used on the existing domain.
 
+| Service | What it does here | Expected monthly cost at demo traffic |
+| --- | --- | --- |
+| Lambda (arm64, 128 MB, 4 functions) | API, worker, event intake, outbox sweeper | US$ 0 (free tier: 1M requests, 400,000 GB-s) |
+| API Gateway HTTP API | Public entry point behind Cloudflare | < US$ 0.01 (US$ 1 per million requests) |
+| SQS | Work queue, event queue, dead-letter queues | US$ 0 (free tier: 1M requests) |
+| DynamoDB on-demand | Cases, decision history, outbox, rate limits; TTL deletes after ~24 h | < US$ 0.01 |
+| Bedrock Nova Micro | Classification, capped by daily request and token quotas | < US$ 0.05 |
+| EventBridge (`cx-bus`) | Inbound and outbound case events | < US$ 0.01 (US$ 1 per million events) |
+| CloudWatch Logs + alarms | 7-day retention, DLQ and sweeper alarms | US$ 0 (free tier: 5 GB logs, 10 alarms) |
+| SSM Parameter Store, SNS email, Budgets | Secrets, alert emails, budget alerts | US$ 0 (standard parameters, no budget actions) |
+| Cloudflare (free plan) | DNS, TLS, Access, rate limiting | US$ 0 |
+| **Total** | | **≤ US$ 0.10 expected, US$ 1 budget** |
+
+Measured: **US$ 0.00** month to date (1–17 December 2026, Cost Explorer, tag `project=cx-case-pipeline` and the whole
+account), with the service deployed since 3 December.
+
 - Budget alerts: a project budget of US$ 1 (actual and forecast) and account budgets, sent by email.
 - Operational alerts by email (SNS + CloudWatch alarms, free tier): a dead-letter queue has messages, or the outbox sweeper fails two runs in a row. Confirm the subscription email once after the first deploy.
 - `make cost-report` shows month-to-date cost for the `project` tag and for the account.
@@ -101,6 +117,39 @@ model quotas cap the Bedrock spend whatever the traffic. Cloudflare is used on t
 The domain `cases.paulofsantos.com` lives in Cloudflare, not Route 53. After the first deploy, run `make outputs`
 and add the `acm_validation_records` CNAME in Cloudflare DNS as **DNS only** (grey cloud) so ACM can validate the
 certificate. The deploy does not wait for it.
+
+## Running it on your own AWS account
+
+You need an AWS account, a GitHub fork of this repository, a domain on Cloudflare, Go, Terraform and the AWS CLI.
+Everything below runs from your laptop except the deploy itself, which GitHub Actions does through OIDC (no
+long-lived AWS keys).
+
+1. **Configure.** Copy `.env.example` to `.env` and set `ALERT_EMAIL`. In `infra/variables.tf` set `domain_name`
+   to your hostname; set `create_event_bus = false` if the account already has a `cx-bus`, and
+   `create_account_budget = false` if another project already owns the account budgets. In
+   `infra/bootstrap/variables.tf` set `github_sub_prefix` to your repository's OIDC subject
+   (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows whether it uses the immutable form).
+2. **State bucket.** `make tf-init` prints the commands to create the encrypted, versioned state bucket for your
+   account if it does not exist yet.
+3. **Deploy and plan roles.** `make bootstrap-plan`, read the plan, then `make bootstrap-apply`. This creates the
+   GitHub OIDC provider (only if absent), a deploy role and a read-only plan role. In the GitHub repository set the
+   variables `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `AWS_PLAN_ROLE_ARN`, the secret `ALERT_EMAIL`, and an environment
+   named `prod` with yourself as required reviewer.
+4. **Secrets.** `make webhook-secret`, `make origin-secret` and `make agent-password` store the webhook signing
+   secret, the Cloudflare origin secret and the agent password hash in SSM. Values are never printed or written
+   to Terraform state.
+5. **First deploy.** Push to `main` and approve the `prod` deployment. Then `make outputs` shows the ACM
+   validation record and the API Gateway target for your hostname.
+6. **Cloudflare.** Add the ACM validation CNAME as DNS only, then your hostname as a proxied CNAME to the API
+   Gateway target, with SSL Full (strict). Add a Request Header Transform Rule that sets `X-Origin-Auth` to the
+   SSM origin secret (copy it from the AWS console), and a Cloudflare Access application on the `agent` and
+   `v1/agent` paths. Optional: a rate-limiting rule and a cache bypass on `/v1/`.
+7. **Check.** `make e2e-aws` sends a signed webhook through Cloudflare and follows the case in DynamoDB.
+   `make cost-report` shows the month-to-date cost once the `project` cost-allocation tag is activated in Billing.
+
+New AWS accounts may start with a Lambda concurrency quota of 10 (reserved concurrency needs more; request 1000
+in Service Quotas) and a Bedrock quota of 0 for every model (open an Account and billing support case). With a
+zero Bedrock quota the service still works: every case falls back to the human queue.
 
 ## Operations
 
