@@ -4,7 +4,9 @@
 
 Receives customer support cases from a web form, a signed webhook or `cx-bus` events, classifies them with a small Amazon Bedrock model that can only use read-only tools, and lets deterministic business rules make the final decision, keeping the full decision history of every case. Written in Go on AWS serverless, designed to cost at most US$ 1 per month.
 
-Status: under construction.
+**Live:** https://cases.paulofsantos.com — runs on AWS serverless (Lambda, API Gateway, SQS, DynamoDB, Bedrock)
+behind Cloudflare. It is a demo: do not submit real or personal data; every case is deleted about 24 hours after it
+is created. Open the link to submit a demo case from the form page; the agent dashboard is private (Cloudflare Access).
 
 ## Run locally
 

@@ -30,7 +30,7 @@ themselves, and volumetric DDoS (absorbed by Cloudflare).
 ## Safeguards
 | Area | Safeguard |
 | --- | --- |
-| Origin lock | The default `execute-api` endpoint is disabled. Cloudflare adds an `X-Origin-Auth` header and the app answers `403 {"error":"forbidden"}` to every request without the right value (constant-time compare, secret read from SSM). The visitor IP is taken from `CF-Connecting-IP`, which is only trustworthy because of this lock. |
+| Origin lock | The default `execute-api` endpoint is disabled. Cloudflare adds an `X-Origin-Auth` header, rate-limits `/v1/*` per client address (20 requests per 10 seconds) and does not cache `/v1/*`. The app answers `403 {"error":"forbidden"}` to every request without the right origin header (constant-time compare, secret read from SSM). The visitor IP is taken from `CF-Connecting-IP`, which is only trustworthy because of this lock. |
 | Cost | API Gateway stage throttle 10 req/s (burst 20); `POST /v1/cases` 1 req/s (burst 5); `POST /agent/login` 1 req/s (burst 3); reserved concurrency api 5, worker 2, events 2, sweeper 1; queue consumers limited to 2 concurrent invocations; 128 MB Lambdas with 10-30 s timeouts; log retention 7 days; AWS Budgets at US$ 1 per project and US$ 2 / US$ 5 per account; DLQ and sweeper alarms by email; `make kill` sets reserved concurrency to 0 and disables the queue mappings, `make revive` restores them. |
 | Form limits | 16 KiB body, JSON only with known fields, subject up to 200 and body up to 5000 characters, optional email validated. Per visitor: 5 submissions per 10 minutes (`FORM_RATE_LIMIT`, `FORM_RATE_WINDOW`), then `429 rate_limited` with `Retry-After`. Global: 200 form cases per UTC day (`FORM_DAILY_CAP`), then `429 daily_limit`. If the limiter store fails the form answers `503` (fail closed). |
 | Webhook | 64 KiB body, HMAC-SHA256 over timestamp and body, timestamp within 5 minutes, constant-time compare, one generic `401` for every signature failure. Cases are keyed on `external_ref`, so a replay or duplicate creates one case. |
@@ -96,6 +96,11 @@ and the kill switch. Every finding below was fixed before launch, with a regress
 - **Model-chosen IDs are not cross-checked.** The model may return an account or order ID that matches the format
   but was not confirmed by a tool, which can change a case's routing label. The result is a team assignment, never
   an automatic reply to the customer, and low confidence still goes to a person.
+
+- **No Cloudflare Bot Fight Mode.** It applies to the whole domain and cannot be bypassed per path on the plan in
+  use, so it would also block legitimate machine clients such as signed webhook senders. Automated traffic is
+  bounded instead by a Cloudflare rate-limiting rule on `/v1/*`, API Gateway throttles and the application limits
+  above.
 
 ## Reporting a vulnerability
 Please report security problems privately to the repository owner rather than posting details publicly
