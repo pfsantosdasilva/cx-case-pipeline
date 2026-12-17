@@ -8,6 +8,12 @@ Receives customer support cases from a web form, a signed webhook or `cx-bus` ev
 behind Cloudflare. It is a demo: do not submit real or personal data; every case is deleted about 24 hours after it
 is created. Open the link to submit a demo case from the form page; the agent dashboard is private (Cloudflare Access).
 
+> **AI classification on the live demo is waiting for AWS.** Amazon Bedrock is restricted on new AWS accounts
+> until they build usage history, so the live service cannot call the model yet. Until then every case takes the
+> designed fallback: three attempts, then the human review queue, with the full decision history kept. To see
+> real classification, rules and routing, run it locally (`make dev` or `make e2e`), where a fake LLM stands in for
+> Bedrock. No code change is needed when access opens.
+
 ## Run locally
 
 Requires Go, Docker with Compose, and no AWS account.
