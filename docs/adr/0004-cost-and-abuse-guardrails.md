@@ -31,4 +31,5 @@ large bill. The budget is US$ 1 per month per project.
 
 - Worst-case model spend per day is bounded by the global quota, whatever the traffic.
 - When a quota is exhausted, cases wait or go to a human instead of being classified.
-- CloudWatch alarms (DLQ depth, errors) are planned and not yet defined in Terraform.
+- CloudWatch alarms, defined in `infra/modules/alarms`, send an email when a dead letter queue has messages or the
+  outbox sweeper fails two runs in a row.
