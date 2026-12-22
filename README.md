@@ -4,6 +4,10 @@
 
 Receives customer support cases from a web form, a signed webhook or `cx-bus` events, classifies them with a small Amazon Bedrock model that can only use read-only tools, and lets deterministic business rules make the final decision, keeping the full decision history of every case. Written in Go on AWS serverless, designed to cost at most US$ 1 per month.
 
+> **About this repository:** this is a public demonstration version of a system I built at the request of a church client.
+> The client's version came first and is private. It saw little use, because the client adopted other solutions.
+> No client data is included here.
+
 **Live:** https://cases.paulofsantos.com — runs on AWS serverless (Lambda, API Gateway, SQS, DynamoDB, Bedrock)
 behind Cloudflare. It is a demo: do not submit real or personal data; every case is deleted about 24 hours after it
 is created. Open the link to submit a demo case from the form page; the agent dashboard is private (Cloudflare Access).
@@ -49,13 +53,19 @@ docker build -t cx-case-pipeline-api .   # optional: run the API locally in a co
 
 ## Design
 
-Cases arrive from a web form or a signed webhook. The API validates and stores the case, then queues it. A
-worker takes it from the queue, asks a small Bedrock model to classify it (with read-only lookup tools), and
+Cases arrive from a web form, a signed webhook or `cx-bus` events. For the first two, the API validates and stores
+the case, then queues it. A worker takes it from the queue, asks a small Bedrock model to classify it (with read-only lookup tools), and
 applies deterministic rules that choose the action: automatic reply, routing to a team, or the human queue. Every
-step is appended to the case history. The model never decides the action. Records expire after 24 hours. Events
-from other services (`incident.detected`, `handoff.requested`) and the events this service announces
-(`case.classified`, `case.resolved`) have schemas in `contracts/events/`; consuming and publishing them is not
-built yet.
+step is appended to the case history. The model never decides the action. Records expire after 24 hours.
+
+The service also consumes and publishes events on the shared EventBridge bus `cx-bus`, with schemas in
+`contracts/events/`:
+
+- **Inbound:** `incident.detected` and `handoff.requested` reach a dedicated SQS queue. The events Lambda checks
+  each one against its schema and opens a case that follows the same pipeline.
+- **Outbound:** `case.classified` and `case.resolved` are first saved to an outbox in DynamoDB, then published,
+  and removed only after the bus accepts them. A sweeper Lambda runs every 15 minutes and publishes any event left
+  behind. Event IDs are deterministic, so consumers can ignore repeats.
 
 ```
 form / signed webhook
